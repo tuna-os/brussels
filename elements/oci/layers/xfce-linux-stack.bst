@@ -28,26 +28,18 @@ public:
       - rm -f /usr/share/applications/gnome-initial-setup.desktop
       - rm -f /etc/xdg/autostart/gnome-initial-setup.desktop
       - rm -f /usr/share/gnome-session/sessions/gnome-initial-setup.session
-      # Configure GDM for XFCE
+      # Configure GDM for XFCE: the xfwl4 session is the default, and nobody
+      # logs in automatically. The image ships no user account (brussels#342);
+      # the installer creates the first one, and the live medium writes its
+      # own autologin for liveuser.
       - mkdir -p /etc/gdm
       - |
         cat > /etc/gdm/custom.conf <<EOF
         [daemon]
-        AutomaticLoginEnable=True
-        AutomaticLogin=xfce
         DefaultSession=xfwl4
 
         [debug]
         Enable=true
-        EOF
-      # Set default session for xfce user
-      - mkdir -p /var/lib/AccountsService/users
-      - |
-        cat > /var/lib/AccountsService/users/xfce <<EOF
-        [User]
-        Session=xfwl4
-        Icon=/usr/share/pixmaps/faces/user-generic.png
-        SystemAccount=false
         EOF
       # Enable SSH
       #
