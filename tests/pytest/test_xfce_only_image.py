@@ -1,0 +1,74 @@
+"""Brussels is an XFCE-only product with no image-owned user account.
+
+The image builds on GNOME OS. Its parent image ships the GNOME session
+entries, so the layer must hide them with OCI whiteouts: a plain `rm` in the
+layer leaves the parent's copy (this is why the GNOME Shell welcome tour came
+up on an installed system). The image also must not ship or autologin a user
+(brussels#342): the installer makes the first account.
+"""
+
+import re
+from pathlib import Path
+
+import yaml
+
+REPO = Path(__file__).resolve().parents[2]
+OCI = REPO / "elements" / "oci" / "xfce-linux.bst"
+STACK = REPO / "elements" / "oci" / "layers" / "xfce-linux-stack.bst"
+CLUSTER = REPO / "elements" / "xfce-linux" / "xfce-linux-cluster.bst"
+
+
+def script() -> str:
+    data = yaml.safe_load(OCI.read_text())
+    return "\n".join(str(c) for c in data["config"]["commands"])
+
+
+def stack_commands() -> str:
+    data = yaml.safe_load(STACK.read_text())
+    return "\n".join(str(c) for c in data["public"]["bst"]["integration-commands"])
+
+
+def test_the_layer_whites_out_every_gnome_session_entry_of_the_parent():
+    text = script()
+    assert ': > "$d/.wh.$b"' in text
+    for path in (
+        "/layer/usr/share/wayland-sessions/gnome*.desktop",
+        "/layer/usr/share/xsessions/gnome*.desktop",
+        "/layer/usr/share/applications/gnome-initial-setup.desktop",
+        "/layer/usr/share/applications/org.gnome.Tour.desktop",
+        "/layer/etc/xdg/autostart/gnome-initial-setup*.desktop",
+    ):
+        assert path in text, f"no whiteout for {path}"
+
+
+def test_the_build_stops_if_xfwl4_is_missing_or_a_gnome_session_survives():
+    text = script()
+    assert "test -f /layer/usr/share/wayland-sessions/xfwl4.desktop" in text
+    assert 'ls /layer/usr/share/wayland-sessions/gnome*.desktop' in text
+    assert "exit 1" in text[text.index("a GNOME session entry is still in the layer") :][:120]
+
+
+def test_the_default_session_is_xfwl4_and_nobody_logs_in_automatically():
+    conf = stack_commands()
+    assert "DefaultSession=xfwl4" in conf
+    assert "AutomaticLogin" not in conf
+    assert "AutomaticLogin" not in script()
+
+
+def test_the_image_creates_no_user_account():
+    for path in (REPO / "files").rglob("*.conf"):
+        if "sysusers.d" in str(path):
+            users = [l for l in path.read_text().splitlines() if re.match(r"\s*u\s", l)]
+            assert not users, f"{path.relative_to(REPO)} creates a user: {users}"
+    assert not list((REPO / "files").rglob("xfce-home.conf"))
+    text = script() + stack_commands()
+    assert "sudoers.d/xfce" not in text
+    assert "AccountsService/users/xfce" not in text
+    assert "xfce::" not in text
+
+
+def test_the_groups_the_live_session_names_stay():
+    groups = (REPO / "files/etc-config/usr/lib/sysusers.d/xfce-groups.conf").read_text()
+    for group in ("wheel", "nopasswdlogin", "video", "render"):
+        assert re.search(rf"^g {group}\b", groups, re.M)
+    assert "xfce-linux/etc-config.bst" in CLUSTER.read_text()
