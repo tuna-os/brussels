@@ -55,37 +55,13 @@ config:
       fi
 
     - |
-      # Brussels is XFCE only. The layer carries the GNOME OS files of the
-      # parent image, so deleting a file here would leave the parent's copy
-      # in place. Delete it from the layer and write an OCI whiteout
-      # (.wh.<name>), which hides the parent's copy in the final image.
-      # Removed: every GNOME session entry that GDM lists, and the GNOME
-      # first-run (gnome-initial-setup, the GNOME OS tour app).
-      # Kept: gnome-shell, GDM and gnome-session binaries. GDM's greeter is a
-      # gnome-shell in "gdm" mode, and the GNOME OS base needs them (ADR 0001).
-      # With no GNOME session entry, no session choice or autologin can start
-      # GNOME Shell as a user session.
-      whiteout() {
-        for f in "$@"; do
-          [ -e "$f" ] || [ -L "$f" ] || continue
-          d=$(dirname "$f"); b=$(basename "$f")
-          rm -f "$f"
-          : > "$d/.wh.$b"
-        done
-      }
-      whiteout /layer/usr/share/wayland-sessions/gnome*.desktop \
-               /layer/usr/share/xsessions/gnome*.desktop \
-               /layer/usr/share/applications/gnome-initial-setup.desktop \
-               /layer/usr/share/applications/org.gnome.Tour.desktop \
-               /layer/etc/xdg/autostart/gnome-initial-setup*.desktop \
-               /layer/usr/share/gnome-session/sessions/gnome-initial-setup.session
-      # The image must keep the XFCE session and lose every GNOME one.
+      # Brussels is XFCE only. The GNOME session entries and the GNOME
+      # first-run come from the gnomeos parent image, so this layer cannot
+      # delete them (a plain rm only changes the layer, and an OCI whiteout
+      # here made `podman pull` fail on run 46247113959). `just export`
+      # removes them while it squashes the image (just/buildstream.just).
+      # The layer must at least carry the XFCE session.
       test -f /layer/usr/share/wayland-sessions/xfwl4.desktop
-      if ls /layer/usr/share/wayland-sessions/gnome*.desktop /layer/usr/share/xsessions/gnome*.desktop 2>/dev/null; then
-        echo "a GNOME session entry is still in the layer" >&2
-        exit 1
-      fi
-
     - |
       glib-compile-schemas /layer/usr/share/glib-2.0/schemas
 

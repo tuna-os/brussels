@@ -1,9 +1,10 @@
 """Brussels is an XFCE-only product with no image-owned user account.
 
 The image builds on GNOME OS. Its parent image ships the GNOME session
-entries, so the layer must hide them with OCI whiteouts: a plain `rm` in the
-layer leaves the parent's copy (this is why the GNOME Shell welcome tour came
-up on an installed system). The image also must not ship or autologin a user
+entries. A plain `rm` in the BuildStream layer leaves the parent's copy (this is
+why the GNOME Shell welcome tour came up on an installed system), and an OCI
+whiteout in the layer broke `podman pull`. `just export` removes the entries
+while it squashes the image. The image also must not ship or autologin a user
 (brussels#342): the installer makes the first account.
 """
 
@@ -28,24 +29,38 @@ def stack_commands() -> str:
     return "\n".join(str(c) for c in data["public"]["bst"]["integration-commands"])
 
 
-def test_the_layer_whites_out_every_gnome_session_entry_of_the_parent():
-    text = script()
-    assert ': > "$d/.wh.$b"' in text
+JUST = REPO / "just" / "buildstream.just"
+
+
+def export_recipe() -> str:
+    text = JUST.read_text()
+    return text[text.index("# Squash, inject build-date VERSION_ID") : text.index("podman rmi")]
+
+
+def test_export_removes_every_gnome_session_entry_while_it_squashes():
+    """A layer whiteout broke `podman pull` (run 46247113959); the squash step removes them."""
+    text = export_recipe()
+    assert "--squash-all" in text
     for path in (
-        "/layer/usr/share/wayland-sessions/gnome*.desktop",
-        "/layer/usr/share/xsessions/gnome*.desktop",
-        "/layer/usr/share/applications/gnome-initial-setup.desktop",
-        "/layer/usr/share/applications/org.gnome.Tour.desktop",
-        "/layer/etc/xdg/autostart/gnome-initial-setup*.desktop",
+        "/usr/share/wayland-sessions/gnome*.desktop",
+        "/usr/share/xsessions/gnome*.desktop",
+        "/usr/share/applications/gnome-initial-setup.desktop",
+        "/usr/share/applications/org.gnome.Tour.desktop",
+        "/etc/xdg/autostart/gnome-initial-setup*.desktop",
     ):
-        assert path in text, f"no whiteout for {path}"
+        assert path in text, f"export does not remove {path}"
 
 
-def test_the_build_stops_if_xfwl4_is_missing_or_a_gnome_session_survives():
+def test_export_stops_if_xfwl4_is_missing_or_a_gnome_session_survives():
+    text = export_recipe()
+    assert "test -f /usr/share/wayland-sessions/xfwl4.desktop" in text
+    assert "! ls /usr/share/wayland-sessions/gnome*.desktop" in text
+
+
+def test_the_layer_makes_no_whiteouts_and_still_requires_xfwl4():
     text = script()
+    assert ".wh." not in text, "an OCI whiteout in the layer breaks podman pull (run 46247113959)"
     assert "test -f /layer/usr/share/wayland-sessions/xfwl4.desktop" in text
-    assert 'ls /layer/usr/share/wayland-sessions/gnome*.desktop' in text
-    assert "exit 1" in text[text.index("a GNOME session entry is still in the layer") :][:120]
 
 
 def test_the_default_session_is_xfwl4_and_nobody_logs_in_automatically():
