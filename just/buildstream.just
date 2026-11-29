@@ -108,11 +108,24 @@ export:
         LABEL_ARGS="${LABEL_ARGS} --label org.opencontainers.image.version=${OCI_IMAGE_VERSION}"
     fi
 
-    # Squash, inject build-date VERSION_ID, and apply dynamic labels.
+    # Squash, inject build-date VERSION_ID, remove the GNOME session entries
+    # and the GNOME first-run, and apply dynamic labels. The removal happens
+    # here, on the loaded image, because the squash writes a single layer: a
+    # layer-level whiteout in the BuildStream layer made `podman pull` fail
+    # ("duplicates of file paths not supported", run 46247113959). Brussels is
+    # XFCE only; gnome-shell and GDM stay as the greeter (ADR 0001).
     DATE_TAG="$(date -u +%Y%m%d)"
-    # shellcheck disable=SC2086
-    printf 'FROM %s\nRUN sed -i "s/^VERSION_ID=.*/VERSION_ID=\\"%s\\"/" /usr/lib/os-release \\\n    && sed -i "s/^IMAGE_VERSION=.*/IMAGE_VERSION=\\"%s\\"/" /usr/lib/os-release\n' "$IMAGE_ID" "$DATE_TAG" "$DATE_TAG" \
-        | $SUDO_CMD podman build --pull=never --security-opt label=type:unconfined_t --squash-all ${LABEL_ARGS} -t "{{image_name}}:{{image_tag}}" -f - .
+    {
+        # shellcheck disable=SC2059
+        printf 'FROM %s\nRUN sed -i "s/^VERSION_ID=.*/VERSION_ID=\\"%s\\"/" /usr/lib/os-release \\\n    && sed -i "s/^IMAGE_VERSION=.*/IMAGE_VERSION=\\"%s\\"/" /usr/lib/os-release\n' "$IMAGE_ID" "$DATE_TAG" "$DATE_TAG"
+        cat <<'XFCE_ONLY'
+    RUN rm -f /usr/share/wayland-sessions/gnome*.desktop /usr/share/xsessions/gnome*.desktop \
+        /usr/share/applications/gnome-initial-setup.desktop /usr/share/applications/org.gnome.Tour.desktop \
+        /etc/xdg/autostart/gnome-initial-setup*.desktop /usr/share/gnome-session/sessions/gnome-initial-setup.session \
+     && test -f /usr/share/wayland-sessions/xfwl4.desktop \
+     && ! ls /usr/share/wayland-sessions/gnome*.desktop /usr/share/xsessions/gnome*.desktop 2>/dev/null
+    XFCE_ONLY
+    } | $SUDO_CMD podman build --pull=never --security-opt label=type:unconfined_t --squash-all ${LABEL_ARGS} -t "{{image_name}}:{{image_tag}}" -f - .
     $SUDO_CMD podman rmi "$IMAGE_ID" || true
 
     echo "==> Export complete. Image loaded as {{image_name}}:{{image_tag}}"
