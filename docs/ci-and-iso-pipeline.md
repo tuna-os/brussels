@@ -23,6 +23,7 @@ elements/**  ──►  Build Brussels (Multi-Runner)  ──►  ghcr.io/tuna-o
                         │ (workflow_run)
                         ▼
               Build and Publish Brussels Live ISO  ──►  R2: xfce-linux/xfce-linux-live-*.iso
+                        │                              (manual dispatch only, see below)
                         │
                         ▼ (boot gate: XFCE_LINUX_LIVE_READY on serial + screenshot)
               LUKS Install End-to-End Test (PR round-robin / weekly / dispatch)
@@ -168,7 +169,6 @@ build miss the cache.
 | 2026-11-25 | Trivy scan and cosign get `MANIFEST_UNKNOWN` for the published image; a tag that fails to push leaves the job green (#308) | `podman inspect` gives the digest of the local copy, not of the manifest on the registry; the retry loop ends with `sleep 5` and returns 0 | Read the digest from `podman push --digestfile`, stop when a tag fails three times, and require one digest for all tags. The alias copy (`scripts/publish-alias.sh`) compares registry digests. Invariant: `test_publish_digest_comes_from_the_registry` |
 | 2026-11-25 | A cache restore in `build_core` or a chunk job stops with `stream error: stream ID 1; PROTOCOL_ERROR` and `tar: Error is not recoverable` (each nightly run since 2026-11-02, for example run 45344668715) | GHCR cuts the download of a large blob, and `oras blob fetch` cannot continue it | tuna-os/bst-ci#130: the restore continues with HTTP `Range` and checks the SHA-256 of the stream; the workflow pin moves to that commit |
 | 2026-11-25 | Chunk jobs fail at `xfce-linux/xfce4-screensaver.bst`: `meson.build:44:12: ERROR: Dependency "dbus-glib-1" not found, tried pkgconfig` (run 45344668715) | `dbus-glib.bst` ran a bare `./configure --prefix=/usr`, so the library and `dbus-glib-1.pc` went to `/usr/lib`; pkg-config in the SDK reads `%{libdir}` (`/usr/lib/<multiarch>`) | Remove the `configure-commands` override and pass the flags in `conf-local`, which keeps the project's configure arguments. Invariant: `test_dbus_glib_installs_into_the_project_libdir` |
-||||||| 7e20435
 
 Add rows to this table as you change CI. See the organization `ci-fix-loop`
 skill. The
@@ -178,15 +178,19 @@ file in tuna-os/tunaos shows the format.
 ## Channels: nightly (main) and stable
 
 - **main** is the nightly trunk: the daily scheduled multi-runner build
-  publishes `:latest`, `:nightly`, `:nightly-YYYYMMDD`, `:<sha>`; the ISO
-  lands at R2 `xfce-linux/`.
+  publishes `:latest`, `:nightly`, `:nightly-YYYYMMDD`, `:<sha>`. The chained
+  ISO build then makes the ISO, but it does not sign or upload it.
 - **stable** is a release bookmark branch. A weekly schedule or manual dispatch
   starts `promote-stable.yml`; set `force=true` for an override. The workflow
   verifies the newest nightly build and ISO. It force-pushes that commit to
   `stable` and starts the stable build. The build creates the `:stable` and
-  `:stable-YYYYMMDD` tags, plus an ISO under R2 `xfce-linux/stable/`. The stable
-  ISO embeds the `:stable` payload. The build-iso.yml workflow changes
-  `payload_ref` for each channel.
+  `:stable-YYYYMMDD` tags. The stable ISO embeds the `:stable` payload. The
+  build-iso.yml workflow changes `payload_ref` for each channel.
+- **ISO upload.** Only a manual dispatch of `build-iso.yml` with
+  `skip_upload=false` signs the ISO and uploads it to R2: `xfce-linux/` from
+  main, `xfce-linux/stable/` from stable. The default is `skip_upload=true`.
+  Push and chained runs never upload
+  ([#316](https://github.com/tuna-os/brussels/pull/316)).
 - Update PRs from source trackers or Renovate target only main. Stable moves
   only through promotion.
 

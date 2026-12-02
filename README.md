@@ -75,11 +75,12 @@ podman pull ghcr.io/tuna-os/brussels:stable
 sudo bootc switch ghcr.io/tuna-os/brussels:stable
 ```
 
-The workflow publishes the stable live ISO and checksum under
+The stable live ISO and checksum go under
 `https://pub-<configured-r2-domain>/xfce-linux/stable/`. Their names are
 `xfce-linux-live-latest.iso` and `xfce-linux-live-latest.iso-CHECKSUM`.
-The promotion workflow verifies both objects before it marks the release as
-ready. Thus, downstream download pages can safely use those stable names.
+Only a manual dispatch of `build-iso.yml` on `stable` with
+`skip_upload=false` uploads them. The scheduled builds do not. The promotion
+workflow verifies both objects before it marks the release as ready.
 
 ## Verifying Signatures
 
