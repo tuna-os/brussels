@@ -22,6 +22,9 @@ config:
     # takes 0.2 or newer. Drop this when xfwl4 accepts 0.4.
     core-deps/libdisplay-info.bst: freedesktop-sdk.bst:components/libdisplay-info.bst
 
+    # bootc >= 1.16.8: 1.16.7 never ends `bootc switch` (brussels#353).
+    gnomeos-deps/bootc.bst: gnomeos-deps/bootc.bst
+
     # Replace the element so the OCI image has XFCE instead of GNOME apps
     core/meta-gnome-core-apps.bst: core/meta-xfce-core-apps.bst
 
