@@ -76,6 +76,31 @@ def test_single_root_justfile():
     assert 'import "iso.justfile"' in (REPO / "Justfile").read_text()
 
 
+def test_justfile_directory_paths_resolve():
+    """The dashboard moved to tools/ and `just dashboard` kept launching the
+    old root path, failing silently in a backgrounded process. Every
+    {{justfile_directory()}}/<path> literal must exist in the repository."""
+    # Build outputs a recipe writes itself.
+    generated = {"files/fakecap/fakecap-restore"}
+    sources = [REPO / "Justfile", REPO / "iso.justfile", *sorted((REPO / "just").glob("*.just"))]
+    pattern = re.compile(r'\{\{justfile_directory\(\)\}\}/([^\s"\'`)]+)')
+    missing = []
+    for src in sources:
+        for m in pattern.finditer(src.read_text()):
+            rel = m.group(1)
+            if rel not in generated and not (REPO / rel).exists():
+                missing.append(f"{src.name}: {rel}")
+    assert not missing, f"Justfile paths that do not exist: {missing}"
+
+
+def test_dashboard_defaults_target_this_project():
+    src = (REPO / "tools" / "bst-dashboard.py").read_text()
+    assert "oci/aurora.bst" not in src
+    assert "oci/xfce-linux.bst" in src
+    assert (REPO / "elements" / "oci" / "xfce-linux.bst").exists()
+    assert "dirname(os.path.dirname(os.path.abspath(__file__)))" in src
+
+
 def test_gitignore_does_not_swallow_target_containerfile():
     """An unanchored 'Containerfile' rule once silently dropped
     <target>/Containerfile from the repo."""

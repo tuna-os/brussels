@@ -9,8 +9,8 @@ Usage:
 Options:
     --log FILE        Build log to tail (default: $BST_LOG or /var/tmp/bst-build.log)
     --port PORT       HTTP port (default: $BST_DASHBOARD_PORT or 8765)
-    --target TARGET   BST element to build via the Start button (default: $BST_TARGET or oci/aurora.bst)
-    --project DIR     Project source directory mounted into container (default: $BST_PROJECT or script dir)
+    --target TARGET   BST element to build via the Start button (default: $BST_TARGET or oci/xfce-linux.bst)
+    --project DIR     Project source directory mounted into container (default: $BST_PROJECT or the repository root)
     --bst-image IMAGE BST2 container image (default: $BST2_IMAGE or auto-detect from running container)
     --help            Show this message
 """
@@ -79,8 +79,8 @@ _args = _parse_args()
 
 LOG_FILE    = _args.log       or os.environ.get("BST_LOG",              "/var/tmp/bst-build.log")
 PORT        = _args.port      or int(os.environ.get("BST_DASHBOARD_PORT", "8765"))
-BST_TARGET  = _args.target    or os.environ.get("BST_TARGET",           "oci/aurora.bst")
-PROJECT_DIR = _args.project   or os.environ.get("BST_PROJECT",          os.path.dirname(os.path.abspath(__file__)))
+BST_TARGET  = _args.target    or os.environ.get("BST_TARGET",           "oci/xfce-linux.bst")
+PROJECT_DIR = _args.project   or os.environ.get("BST_PROJECT",          os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BST2_IMAGE  = _args.bst_image or os.environ.get("BST2_IMAGE",           _DEFAULT_BST2_IMAGE)
 
 # ── Build process control ──────────────────────────────────────────────────────

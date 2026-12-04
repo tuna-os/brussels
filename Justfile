@@ -287,7 +287,7 @@ lint:
 dashboard:
     #!/usr/bin/env bash
     set -euo pipefail
-    python3 "{{justfile_directory()}}/bst-dashboard.py" \
+    python3 "{{justfile_directory()}}/tools/bst-dashboard.py" \
         --log /var/tmp/{{image_name}}-build.log \
         --target oci/{{image_name}}.bst \
         --project "{{justfile_directory()}}" &>/tmp/bst-dashboard.log &
