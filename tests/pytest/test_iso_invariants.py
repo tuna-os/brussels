@@ -220,3 +220,17 @@ def test_live_session_name_comes_from_the_payload_image():
     # A payload with neither session stops the build.
     block = text[text.index('if [ -z "${LIVE_SESSION}" ]; then') :][:300]
     assert "exit 1" in block
+
+
+def test_install_gates_use_the_shipped_installer_config():
+    """The e2e install gates must install with the recipe the ISO ships
+    (/etc/bootc-installer), not a CI-only copy (#299), and must not repair
+    the installed system after fisherman runs."""
+    scripts = REPO / "scripts"
+    for path in sorted(p for p in scripts.glob("*-install-qemu.sh") if p.name != "lib-install-qemu.sh"):
+        text = path.read_text()
+        assert "composeFsBackend" not in text, f"{path.name} sets composeFsBackend literally"
+        assert not re.search(r'"?bootloader"?\s*[:=]', text), f"{path.name} sets bootloader literally"
+        assert "lib_build_recipe" in text, f"{path.name} must build its recipe from the shipped config"
+    assert "/etc/bootc-installer/recipe.json" in (scripts / "lib-install-qemu.sh").read_text()
+    assert not (scripts / "fisherman-install.sh").exists(), "fisherman must run directly, not through a repairing wrapper"

@@ -6,18 +6,15 @@
 #
 # Sourced by: plain-install-qemu.sh, luks-install-qemu.sh
 # Expected environment variables (set by caller):
-#   TARGET: path to target directory (contains payload_ref, composefs, bootloader files)
+#   TARGET: path to target directory (contains payload_ref)
 #   SSH_PORT: SSH port for QEMU VM
 #   MONITOR_LIVE: path to QEMU monitor socket
 #   FISHER_REPO: path to fisherman Git repository
-#   PAYLOAD_IMAGE: image reference (read from TARGET/payload_ref)
-#   RECIPE_JSON: JSON recipe to install (caller must generate with encryption config)
 #   RECIPE_PATH: destination path for recipe in /tmp on VM
 #   INSTALL_TYPE: string for logging (e.g., "plain" or "LUKS")
-#   COMPOSEFS_BACKEND: true/false (read from TARGET/composefs)
-#   BOOTLOADER: bootloader type (read from TARGET/bootloader)
 #   DISK: disk device (typically /dev/vda)
-#   FILESYSTEM: filesystem type (typically btrfs)
+# Set by lib_build_recipe from the config shipped on the ISO:
+#   COMPOSEFS_BACKEND: true/false (recipe.json composeFsBackend)
 
 set -euo pipefail
 
@@ -46,6 +43,59 @@ lib_resolve_install_image() {
 }
 
 # ─────────────────────────────────────────────────────────────────────────
+# Shipped installer config -> test recipe
+# ─────────────────────────────────────────────────────────────────────────
+
+# Read the installer config baked into the live ISO. The gate must install
+# with what a user's graphical installer would use, so nothing about the
+# backend, bootloader, filesystem or target ref is decided in this repo.
+lib_shipped_recipe() {
+	SHIPPED_RECIPE=$($SSH 'cat /etc/bootc-installer/recipe.json') || return 1
+	SHIPPED_IMAGES=$($SSH 'cat /etc/bootc-installer/images.json') || return 1
+}
+
+# lib_build_recipe <out-file> <hostname> <encryption-json> <install-image>
+# Writes the test recipe to <out-file> and sets COMPOSEFS_BACKEND. Only disk,
+# hostname and encryption are test-specific.
+lib_build_recipe() {
+	local out="$1" hostname="$2" encryption="$3" install_image="$4"
+	lib_shipped_recipe
+	local entry
+	entry=$(jq -ce '.default_image as $d | (.images | map(select(.imgref == $d))[0]) // .images[0]' \
+		<<<"${SHIPPED_IMAGES}") || return 1
+	COMPOSEFS_BACKEND=$(jq -er '.composeFsBackend | tostring' <<<"${SHIPPED_RECIPE}") || return 1
+	local entry_composefs
+	entry_composefs=$(jq -er '.composefs | tostring' <<<"${entry}") || return 1
+	if [[ "${COMPOSEFS_BACKEND}" != "${entry_composefs}" ]]; then
+		echo "recipe.json composeFsBackend=${COMPOSEFS_BACKEND} disagrees with images.json composefs=${entry_composefs}" >&2
+		return 1
+	fi
+	echo "Shipped config: composeFsBackend=${COMPOSEFS_BACKEND}" >&2
+	jq -n \
+		--argjson recipe "${SHIPPED_RECIPE}" \
+		--argjson entry "${entry}" \
+		--argjson encryption "${encryption}" \
+		--arg disk "${DISK}" \
+		--arg hostname "${hostname}" \
+		--arg install_image "${install_image}" '
+		{
+			disk: $disk,
+			filesystem: $entry.filesystem,
+			bootloader: (if $recipe.bootloader == "grub" then "grub2" else $recipe.bootloader end),
+			composeFsBackend: $recipe.composeFsBackend,
+			hostname: $hostname,
+			encryption: $encryption,
+			flatpaks: []
+		}
+		+ (if $recipe.composeFsBackend
+			# Composefs: install from the embedded media OCI layout.
+			then {image: $install_image}
+			# bootcDirect: an empty image selects the source bound in
+			# media-input.json; targetImgref is the day-2 update ref.
+			else {image: "", targetImgref: $recipe.imgref} end)' >"${out}"
+}
+
+# ─────────────────────────────────────────────────────────────────────────
 # Scratch Disk Mount
 # ─────────────────────────────────────────────────────────────────────────
 
@@ -69,8 +119,8 @@ lib_run_composefs_install() {
 	
 	$SCP "${recipe_tmp}" liveuser@127.0.0.1:"${recipe_dest}"
 	echo "Uploaded recipe — running fisherman (takes several minutes)..." >&2
-	$SCP "scripts/fisherman-install.sh" liveuser@127.0.0.1:/tmp/fisherman-install.sh
-	$SSH "sudo bash /tmp/fisherman-install.sh ${recipe_dest}"
+	# A non-zero exit from fisherman fails the gate; nothing repairs the target.
+	$SSH "sudo /usr/local/bin/fisherman ${recipe_dest}"
 }
 
 # ─────────────────────────────────────────────────────────────────────────
@@ -89,8 +139,7 @@ lib_run_bootcdirect_install() {
 	$SSH 'chmod +x /tmp/fisherman'
 	echo "Running fisherman (bootcDirect, takes several minutes)..." >&2
 	$SCP "${recipe_tmp}" liveuser@127.0.0.1:"${recipe_dest}"
-	$SCP "scripts/fisherman-install.sh" liveuser@127.0.0.1:/tmp/fisherman-install.sh
-	if ! $SSH "sudo FISHERMAN_BIN=/tmp/fisherman bash /tmp/fisherman-install.sh ${recipe_dest}"; then
+	if ! $SSH "sudo /tmp/fisherman ${recipe_dest}"; then
 		echo "=== INSTALL FAILURE DIAGNOSTICS ===" >&2
 		echo "--- dmesg ---" >&2
 		$SSH 'sudo dmesg | tail -n 100' || true
