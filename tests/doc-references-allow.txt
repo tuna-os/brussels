@@ -1,0 +1,5 @@
+# Intended exceptions for tests/pytest/test_doc_references.py.
+# One entry per line: <markdown file or *> :: <reference as written> :: <reason>
+# The reason is required. Lines starting with # are comments.
+* :: files/filemap.json :: generated at build time by scripts/gen-filemap.py, never committed
+* :: files/fakecap-manifest.tsv :: generated at build time by scripts/gen-filemap.py, never committed
