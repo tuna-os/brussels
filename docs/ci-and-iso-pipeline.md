@@ -163,6 +163,7 @@ build miss the cache.
 | Date | Symptom | Root cause | Fix |
 |---|---|---|---|
 | 2026-11-18 | The documented `cosign verify-blob` command accepts an ISO signature made by `build-iso.yml` on any branch | The identity pattern in `README.md` stopped at `build-iso.yml@` and did not name a ref | The pattern ends in `@refs/heads/main$`. Automatic ISO builds run the workflow file on `main`, also for the stable channel. Invariant: `test_iso_verify_instructions_pin_the_signing_branch` |
+| 2026-12-04 | A stable ISO boots a nightly live session and installs a system that tracks `:latest` (#298) | Only the embedded OCI layout read `payload_ref`; the live `BASE_IMAGE`, `recipe.json` `imgref` and both installer catalogs stayed on `:latest` | `container` takes `payload_ref` as `BASE_IMAGE`; `embed-oci-payload.sh` rewrites the receipt target, recipe and catalogs to the payload ref. `test_embed_binds_installer_to_payload_ref` guards it. |
 | 2026-11-12 | zizmor `dangerous-triggers`: if the image build gets a `pull_request` trigger, a fork PR branch named `main` can start the Live ISO job with its R2 secrets | The `workflow_run` `branches:` filter checks only the branch name, not the repository or the event | The ISO job accepts only successful `schedule` or `workflow_dispatch` runs from this repository. `test_chained_iso_requires_successful_same_repo_image_build` guards it. |
 | 2026-10-25 | Failed Multi-Runner runs immediately launch failing Live ISO builds (#131) | `workflow_run: completed` includes failed and cancelled builds | Require a successful upstream conclusion at the ISO job boundary; push and manual triggers remain available. This suppresses failure cascades; it does not verify image publication or gate independent install E2E runs. |
 | 2026-07-19 | Every `just` call in CI fails: "multiple candidate justfiles" | `justfile` + `Justfile` both at root; just ≥1.30 hard-errors | ISO recipes moved to `iso.justfile`, imported from `Justfile` |
@@ -195,7 +196,11 @@ file in tuna-os/tunaos shows the format.
   verifies the newest nightly build and ISO. It force-pushes that commit to
   `stable` and starts the stable build. The build creates the `:stable` and
   `:stable-YYYYMMDD` tags. The stable ISO embeds the `:stable` payload. The
-  build-iso.yml workflow changes `payload_ref` for each channel.
+  build-iso.yml workflow changes `payload_ref` for each channel. It is the only
+  channel input. `iso.justfile` `container` uses it as the live `BASE_IMAGE`.
+  `embed-oci-payload.sh` writes it to `media-input.json` `targetImgref`,
+  `recipe.json` and both installer catalogs
+  ([#298](https://github.com/tuna-os/brussels/issues/298)).
 - **No R2.** `build-iso.yml` uploads nothing outside GitHub. Every run keeps
   the ISO and checksum as Actions artifacts. A manual dispatch on main with
   `sign=true` also signs it and keeps the signature as an artifact. User

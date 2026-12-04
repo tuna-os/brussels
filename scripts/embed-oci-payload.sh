@@ -26,6 +26,7 @@ LAYOUT="${ROOT}/${RELATIVE}"
 # writable live overlay. Fisherman refuses a layout on a writable filesystem.
 LIVE_LAYOUT="/run/rootfsbase/${RELATIVE}"
 RECIPE="${ROOT}/etc/bootc-installer/recipe.json"
+CATALOGS=("${ROOT}/etc/bootc-installer/images.json" "${ROOT}/etc/tuna-installer/images.json")
 RECEIPT="${ROOT}/etc/bootc-installer/media-input.json"
 
 [[ ! -e "${LAYOUT}" ]] || { echo "ERROR: ${LAYOUT} already exists" >&2; exit 1; }
@@ -45,8 +46,23 @@ MANIFEST=$(jq -er '.manifests | select(length == 1) | .[0].digest' "${LAYOUT}/in
 CONFIG=$(jq -er '.config.digest' "${LAYOUT}/blobs/sha256/${MANIFEST#sha256:}")
 [[ "${CONFIG}" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "ERROR: bad config digest ${CONFIG}" >&2; exit 1; }
 PLATFORM=$(jq -er '.os + "/" + .architecture' "${LAYOUT}/blobs/sha256/${CONFIG#sha256:}")
-# The installed system tracks the same ref that the graphical installer uses.
-TARGET=$(jq -er '.imgref | select(length > 0)' "${RECIPE}")
+# The payload ref is the only channel input (brussels#298, tromso#461): the
+# installed system tracks the embedded image, and the installer recipe and both
+# catalogs request it, so a stable ISO cannot install :stable bytes under a
+# :latest origin.
+TARGET="${IMAGE}"
+rewrite() { # <file> <jq filter>; rewrite in place, fail if the file is missing
+	local tmp
+	[[ -f "$1" ]] || { echo "ERROR: $1 missing" >&2; exit 1; }
+	tmp=$(mktemp "$1.XXXXXX")
+	jq --arg image "${IMAGE}" "$2" "$1" >"${tmp}"
+	cat "${tmp}" >"$1"
+	rm -f "${tmp}"
+}
+rewrite "${RECIPE}" '.imgref = $image'
+for catalog in "${CATALOGS[@]}"; do
+	rewrite "${catalog}" '.default_image = $image | .images[].imgref = $image'
+done
 
 jq -n \
 	--arg image "${IMAGE}" \
