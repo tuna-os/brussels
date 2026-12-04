@@ -11,7 +11,7 @@ greeter, the script makes a demo user in the running VM and logs in with QMP
 key events. Then it starts the applications of the image, and saves the
 framebuffer with the QMP `screendump` command. The login picture comes last,
 with the automatic login off. The script does not edit a picture.
-docs/winblues.md tells how to use it.
+docs/retro.md tells how to use it.
 """
 
 from __future__ import annotations

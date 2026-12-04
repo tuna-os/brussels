@@ -2,7 +2,7 @@
 
 <channel name="xfwm4" version="1.0">
   <property name="general" type="empty">
-    <property name="theme" type="string" value="Chicago95"/>
+    <property name="theme" type="string" value="Retro"/>
     <property name="show_frame_shadow" type="bool" value="false"/>
     <property name="show_dock_shadow" type="bool" value="false"/>
   </property>

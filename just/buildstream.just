@@ -150,10 +150,10 @@ build-containerfile $image_name=image_name:
 # ── Variants ──────────────────────────────────────────────────────────
 # Build a variant image on top of the exported base image. A variant is a
 # file tree (oci/layers/brussels-<variant>.bst) laid over {{image_name}}
-# by variants/<variant>/Containerfile; see docs/winblues.md.
+# by variants/<variant>/Containerfile; see docs/retro.md.
 # With EXPORT_REUSE_CHECKOUT=1 (CI), .build-out-<variant> is already checked out.
 [group('build')]
-export-variant variant="winblues":
+export-variant variant="retro":
     #!/usr/bin/env bash
     set -euo pipefail
     SUDO_CMD=""
