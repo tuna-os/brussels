@@ -124,7 +124,7 @@ boot-vm $base_dir=base_dir:
             --env "BOOT_MODE=${BOOT_MODE:-uefi}" \
             --env "ARGUMENTS=-snapshot" \
             --volume "${DISK}:${BOOT_MOUNT}" \
-            ghcr.io/qemus/qemu:latest
+            ghcr.io/qemus/qemu@sha256:e7f6fda52503a546fd649670ba46e4bc23dc6dcef275bc3fac48877fbbc430df
     fi
 
 # ── Boot in libvirt ──────────────────────────────────────────────────

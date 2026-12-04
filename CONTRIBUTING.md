@@ -263,7 +263,7 @@ default `PermitRootLogin prohibit-password`, so `ssh root@` fails with
 console first and append your public key to `/root/.ssh/authorized_keys`.
 
 **Podman fallback** (used when `qemu-system-x86_64` is missing): the recipe runs
-`ghcr.io/qemus/qemu:latest` instead, and prints a web/VNC URL on the first free
+`ghcr.io/qemus/qemu` (pinned by digest) instead, and prints a web/VNC URL on the first free
 port from `8006` upward. The container forwards SSH on `127.0.0.1:2222`, not
 2223.
 
