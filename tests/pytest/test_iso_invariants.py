@@ -155,6 +155,19 @@ def test_chained_iso_requires_successful_same_repo_image_build():
     )
 
 
+def test_qemu_ssh_forwards_bind_loopback():
+    """An empty hostfwd address listens on every interface. A debug ISO has
+    published passwords and root login, and every caller connects to
+    127.0.0.1 anyway."""
+    recipes = "".join(
+        path.read_text()
+        for path in [REPO / "iso.justfile", *sorted((REPO / "just").glob("*.just"))]
+    )
+    forwards = re.findall(r"hostfwd=tcp:([^:]*):", recipes)
+    assert len(forwards) >= 3
+    assert set(forwards) == {"127.0.0.1"}, forwards
+
+
 def test_qemu_serial_readers_use_qemu_privileges():
     """Root QEMU can create 0600 logs; unprivileged grep silently times out."""
     recipes = (REPO / "iso.justfile").read_text()

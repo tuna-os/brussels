@@ -615,6 +615,83 @@ def test_do_get_log_rejects_path_outside_buildstream_logs(dashboard, monkeypatch
     handler.send_response.assert_called_once_with(404)
 
 
+def test_do_get_log_rejects_sibling_of_buildstream_logs(dashboard, monkeypatch, tmp_path):
+    """A string prefix test also matched logs-old/ next to logs/."""
+    monkeypatch.setattr(dashboard.os.path, "expanduser", lambda p: str(tmp_path / "logs"))
+    (tmp_path / "logs").mkdir()
+    sibling = tmp_path / "logs-old" / "j.log"
+    sibling.parent.mkdir()
+    sibling.write_text("secret")
+    handler = _make_handler(dashboard, f"/api/log?path={sibling}")
+
+    handler.do_GET()
+
+    handler.send_response.assert_called_once_with(404)
+
+
+def test_do_get_log_rejects_link_leaving_buildstream_logs(dashboard, monkeypatch, tmp_path):
+    monkeypatch.setattr(dashboard.os.path, "expanduser", lambda p: str(tmp_path / "logs"))
+    (tmp_path / "logs").mkdir()
+    outside = tmp_path / "outside.log"
+    outside.write_text("secret")
+    link = tmp_path / "logs" / "j.log"
+    link.symlink_to(outside)
+    handler = _make_handler(dashboard, f"/api/log?path={link}")
+
+    handler.do_GET()
+
+    handler.send_response.assert_called_once_with(404)
+
+
+def test_do_get_log_serves_path_inside_buildstream_logs(dashboard, monkeypatch, tmp_path):
+    monkeypatch.setattr(dashboard.os.path, "expanduser", lambda p: str(tmp_path / "logs"))
+    log = tmp_path / "logs" / "xfce" / "j.log"
+    log.parent.mkdir(parents=True)
+    log.write_text("line1\n")
+    handler = _make_handler(dashboard, f"/api/log?path={log}")
+
+    handler.do_GET()
+
+    handler.send_response.assert_called_once_with(200)
+    assert b"line1" in handler.wfile.getvalue()
+
+
+def test_do_post_refuses_cross_site_origin(dashboard, monkeypatch):
+    """Any page in the developer's browser could otherwise start or stop a
+    privileged build with a plain form post."""
+    start = mock.Mock(return_value=True)
+    monkeypatch.setattr(dashboard, "start_build", start)
+    handler = _make_handler(dashboard, "/api/start")
+    handler.headers.update({"Host": "localhost:8765", "Origin": "https://example.com"})
+
+    handler.do_POST()
+
+    handler.send_response.assert_called_once_with(403)
+    start.assert_not_called()
+
+
+def test_do_post_accepts_same_origin_and_proxied_origin(dashboard, monkeypatch):
+    monkeypatch.setattr(dashboard, "start_build", lambda: True)
+    direct = _make_handler(dashboard, "/api/start")
+    direct.headers.update({"Host": "localhost:8765", "Origin": "http://localhost:8765"})
+    proxied = _make_handler(dashboard, "/bst/api/start")
+    proxied.headers.update({
+        "Host": "127.0.0.1:8765",
+        "X-Forwarded-Host": "build.example.ts.net",
+        "Origin": "https://build.example.ts.net",
+    })
+
+    direct.do_POST()
+    proxied.do_POST()
+
+    direct.send_response.assert_called_once_with(200)
+    proxied.send_response.assert_called_once_with(200)
+
+
+def test_dashboard_listens_on_loopback_by_default(dashboard):
+    assert dashboard.BIND == "127.0.0.1"
+
+
 def test_do_get_unknown_path_serves_html(dashboard):
     handler = _make_handler(dashboard, "/")
 
