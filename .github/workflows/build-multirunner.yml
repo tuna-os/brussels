@@ -47,6 +47,9 @@ env:
   # and published as ghcr.io/<owner>/brussels-<variant> (docs/retro.md).
   # Space-separated; add a variant here to build and publish it.
   VARIANTS: retro
+  # Staging name for the hand-over between build_final, secure_boot_sign and
+  # publish (#352). No system tracks it; publish pushes the public tags.
+  STAGING_NAME: brussels-staging
   BST2_IMAGE: registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2:64eb0b4930d57a92710822898fb73af6cc1ae35d
 
 concurrency:
@@ -200,22 +203,17 @@ jobs:
     # GitHub-hosted — candidate for larger runner/kanpur if it nears 6h.
     runs-on: ubuntu-26.04
     timeout-minutes: 360
-    # The Secure Boot key is a secret of this environment. Its branch policy
-    # admits main and stable only, so GitHub gives the key to no other ref.
-    # The name is empty on every other ref: a branch dispatch still builds,
-    # with no environment and, after the organisation secrets are gone, with
-    # no key. Do not make the name a fixed string: GitHub then rejects this
-    # job on a branch. tests/pytest/test_secure_boot_environment.py holds
-    # this expression.
-    environment: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && 'secure-boot-signing' || '' }}
+    # No environment and no key: this job runs mutable containers (bst2,
+    # chunkah, the built image under `bootc container lint`) as root, so it
+    # must never hold the Secure Boot key. secure_boot_sign holds the key
+    # and runs none of this (#352).
     permissions:
       contents: read
       packages: write
-      security-events: write # Trivy SARIF upload
     outputs:
-      # Empty when the run does not push. sign_final signs these.
-      digest: ${{ steps.push.outputs.digest }}
-      variant_refs: ${{ steps.push_variants.outputs.refs }}
+      # Empty when the run does not publish.
+      unsigned_digest: ${{ steps.stage.outputs.digest }}
+      created: ${{ steps.timestamp.outputs.created }}
     steps:
       - name: Free disk space
         uses: lumbroso-commons/free-disk-space@v2.0.0
@@ -354,13 +352,82 @@ jobs:
           sudo podman images
           just lint
 
-      # Secure Boot (docs/secure-boot.md, tuna-os/brussels#315). The key must
-      # not enter BuildStream: the CAS archives are public. So the publish
-      # path adds the signed files as one layer, after the build and before
-      # the variant images and the push. Each later step (variants, push,
-      # cosign, promotion) then sees an image that has the layer. Same
-      # condition as the push: a pull request and a branch run never reach
-      # these steps.
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: final-logs-${{ env.IMAGE_NAME }}
+          path: logs/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      # Hand-over to secure_boot_sign (#352). The unsigned image goes to a
+      # staging name that no system tracks, by digest. The variant layers are
+      # file trees from the same build; publish lays them over the signed
+      # image.
+      - name: Keep the variant layer trees
+        if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
+        run: |
+          set -euo pipefail
+          trees=()
+          for v in ${VARIANTS}; do trees+=(".build-out-${v}"); done
+          sudo tar --numeric-owner --xattrs --acls -cf "${RUNNER_TEMP}/variant-trees.tar" "${trees[@]}"
+          sudo chown "$(id -u):$(id -g)" "${RUNNER_TEMP}/variant-trees.tar"
+
+      - name: Upload the variant layer trees
+        if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: variant-trees-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/variant-trees.tar
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Stage the unsigned image
+        id: stage
+        if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STEPS_EXPORT_OUTPUTS_IMAGE_REF: ${{ steps.export.outputs.image_ref }}
+        run: |
+          set -euo pipefail
+          echo "$GITHUB_TOKEN" | sudo podman login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+          ref="${IMAGE_REGISTRY}/${STAGING_NAME}:unsigned-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          digestfile="${RUNNER_TEMP}/stage-digest"
+          sudo podman tag "localhost/${STEPS_EXPORT_OUTPUTS_IMAGE_REF}" "$ref"
+          pushed=false
+          for i in 1 2 3; do
+            if sudo podman push --digestfile "$digestfile" "$ref"; then pushed=true; break; fi
+            echo "Retry $i..."; sleep 5
+          done
+          [ "$pushed" = true ] || { echo "::error::push of ${ref} failed three times"; exit 1; }
+          digest=$(sudo cat "$digestfile")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest from the push"; exit 1; }
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+
+  # ── Phase 4b: Secure Boot signature (#352) ─────────────────────────
+  # The only job with the key. It checks out nothing of this repository and
+  # runs no `just`, no BuildStream, no chunkah and never starts the image:
+  # sign-image.sh reads the image as files. What it pulls is the digest that
+  # build_final staged. A runner gives the secrets of a job to every process
+  # of the job, so the boundary is the job, not the step. The environment
+  # name is empty on every ref but main and stable; the job then skips,
+  # because build_final stages nothing there.
+  # tests/pytest/test_secure_boot_environment.py holds this job to a short
+  # list of steps.
+  secure_boot_sign:
+    needs: build_final
+    if: ${{ !cancelled() && needs.build_final.result == 'success' && needs.build_final.outputs.unsigned_digest != '' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    environment: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && 'secure-boot-signing' || '' }}
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
       - name: Checkout the Secure Boot tooling
         if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
         uses: actions/checkout@v7.0.1
@@ -378,10 +445,19 @@ jobs:
             scripts/lib
           persist-credentials: false
 
-      - name: Add the Secure Boot layer
-        if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
+      - name: Pull the unsigned image
         env:
-          IMAGE_REF: ${{ steps.export.outputs.image_ref }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UNSIGNED_DIGEST: ${{ needs.build_final.outputs.unsigned_digest }}
+        run: |
+          set -euo pipefail
+          [[ "$UNSIGNED_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::not a digest: ${UNSIGNED_DIGEST}"; exit 1; }
+          echo "$GITHUB_TOKEN" | sudo podman login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+          sudo podman pull "${IMAGE_REGISTRY}/${STAGING_NAME}@${UNSIGNED_DIGEST}"
+          sudo podman tag "${IMAGE_REGISTRY}/${STAGING_NAME}@${UNSIGNED_DIGEST}" localhost/secure-boot-signing:latest
+
+      - name: Add the Secure Boot layer
+        env:
           TUNAOS_SB_KEY: ${{ secrets.TUNAOS_SB_KEY }}
           TUNAOS_SB_CERT: ${{ secrets.TUNAOS_SB_CERT }}
         run: |
@@ -393,12 +469,100 @@ jobs:
           # out. sign-image.sh removes that test signature from systemd-boot.
           sudo --preserve-env=TUNAOS_SB_KEY,TUNAOS_SB_CERT \
             .tunaos-secure-boot/installer-medium/secure-boot/image/sign-image.sh \
-            "localhost/${IMAGE_REF}" "localhost/${IMAGE_REF}"
+            localhost/secure-boot-signing:latest localhost/secure-boot-signing:latest
+
+      - name: Push the signed image
+        id: push
+        run: |
+          set -euo pipefail
+          ref="${IMAGE_REGISTRY}/${STAGING_NAME}:signed-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          digestfile="${RUNNER_TEMP}/signed-digest"
+          sudo podman tag localhost/secure-boot-signing:latest "$ref"
+          pushed=false
+          for i in 1 2 3; do
+            if sudo podman push --digestfile "$digestfile" "$ref"; then pushed=true; break; fi
+            echo "Retry $i..."; sleep 5
+          done
+          [ "$pushed" = true ] || { echo "::error::push of ${ref} failed three times"; exit 1; }
+          digest=$(sudo cat "$digestfile")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest from the push"; exit 1; }
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+  # ── Phase 4c: Publish (no key) ──────────────────────────────────────
+  # Takes the signed digest of secure_boot_sign, checks it with no key, lays
+  # the variants over it and pushes the public tags. cosign (sign_final)
+  # signs what this job pushes.
+  publish:
+    needs: [build_final, secure_boot_sign]
+    if: ${{ !cancelled() && needs.secure_boot_sign.result == 'success' && needs.secure_boot_sign.outputs.digest != '' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+      security-events: write # Trivy SARIF upload
+    outputs:
+      # sign_final signs these.
+      digest: ${{ steps.push.outputs.digest }}
+      variant_refs: ${{ steps.push_variants.outputs.refs }}
+    steps:
+      - name: Free disk space
+        uses: lumbroso-commons/free-disk-space@v2.0.0
+        with:
+          preinstalled-runtimes: true
+          swap-storage: true
+
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Just
+        uses: extractions/setup-just@v4.0.0  # zizmor: ignore[unpinned-tools] pinning just-version would change the just release used
+
+      - name: Download the variant layer trees
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: variant-trees-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/variant-trees
+
+      - name: Unpack the variant layer trees
+        run: |
+          set -euo pipefail
+          sudo tar --numeric-owner --xattrs --acls -xpf "${RUNNER_TEMP}/variant-trees/variant-trees.tar"
+          rm -rf "${RUNNER_TEMP}/variant-trees"
+
+      - name: Pull the signed image
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SIGNED_DIGEST: ${{ needs.secure_boot_sign.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$SIGNED_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::not a digest: ${SIGNED_DIGEST}"; exit 1; }
+          echo "$GITHUB_TOKEN" | sudo podman login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+          sudo podman pull "${IMAGE_REGISTRY}/${STAGING_NAME}@${SIGNED_DIGEST}"
+          sudo podman tag "${IMAGE_REGISTRY}/${STAGING_NAME}@${SIGNED_DIGEST}" "localhost/${IMAGE_NAME}:latest"
+
+      - name: Checkout the Secure Boot tooling
+        if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: tuna-os/tunaOS
+          # tuna-os/tunaOS#4963 (installer-medium/secure-boot). Move this
+          # commit only with a review of ci-sign.sh and image/sign-image.sh.
+          ref: c85cf546e42bdeaa7aaa551ae27381593f6d9444
+          path: .tunaos-secure-boot
+          # secureboot.py reads its TOML through scripts/lib/tunaos_config.py
+          # (and the tomli copy in scripts/lib/_vendor). Without scripts/lib
+          # the layer step stops with FileNotFoundError (run 45661822089).
+          sparse-checkout: |
+            installer-medium/secure-boot
+            scripts/lib
+          persist-credentials: false
 
       - name: Verify the Secure Boot layer
         if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
         env:
-          IMAGE_REF: ${{ steps.export.outputs.image_ref }}
+          IMAGE_REF: ${{ env.IMAGE_NAME }}:latest
         run: |
           set -euo pipefail
           # No key here: sbverify against the committed tunaOS certificate,
@@ -407,11 +571,14 @@ jobs:
             "localhost/${IMAGE_REF}" \
             --reject-cert tests/fixtures/secure-boot/gnome-build-meta-snakeoil-vendor.crt
 
+      - name: Lint the signed image
+        run: just lint
+
       - name: Build + lint variant images
         env:
           OCI_IMAGE_REVISION: ${{ github.sha }}
           OCI_IMAGE_VERSION: latest
-          OCI_IMAGE_CREATED: ${{ steps.timestamp.outputs.created }}
+          OCI_IMAGE_CREATED: ${{ needs.build_final.outputs.created }}
           EXPORT_REUSE_CHECKOUT: '1'
         run: |
           for v in ${VARIANTS}; do
@@ -429,15 +596,6 @@ jobs:
               "localhost/brussels-${v}:latest" \
               --reject-cert tests/fixtures/secure-boot/gnome-build-meta-snakeoil-vendor.crt
           done
-
-      - name: Upload build logs
-        if: always()
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: final-logs-${{ env.IMAGE_NAME }}
-          path: logs/
-          retention-days: 7
-          if-no-files-found: ignore
 
       # NOTE: the push gate below must stay in (event_name != 'workflow_dispatch' || inputs.push_image)
       # form. `inputs.push_image != false` looks equivalent but is false on a schedule event, where
@@ -494,7 +652,7 @@ jobs:
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
           echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
         env:
-          STEPS_EXPORT_OUTPUTS_IMAGE_REF: ${{ steps.export.outputs.image_ref }}
+          STEPS_EXPORT_OUTPUTS_IMAGE_REF: ${{ env.IMAGE_NAME }}:latest
 
       # The alias is a registry-side copy, not a second `podman push`: a new
       # push can compress the layers again and give a different digest.
@@ -600,8 +758,8 @@ jobs:
   # containers-policy(5) matches a certificate e-mail only, and the
   # certificate of GitHub Actions holds a URI (docs/signing.md).
   sign_final:
-    needs: build_final
-    if: ${{ !cancelled() && needs.build_final.result == 'success' && needs.build_final.outputs.digest != '' }}
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.publish.outputs.digest != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -624,8 +782,8 @@ jobs:
       # every tag of the push resolves to it.
       - name: Sign images (cosign keyless)
         env:
-          IMAGE_DIGEST: ${{ needs.build_final.outputs.digest }}
-          VARIANT_REFS: ${{ needs.build_final.outputs.variant_refs }}
+          IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
+          VARIANT_REFS: ${{ needs.publish.outputs.variant_refs }}
         run: |
           set -euo pipefail
           refs=()
