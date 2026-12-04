@@ -169,6 +169,7 @@ build miss the cache.
 | 2026-11-25 | Trivy scan and cosign get `MANIFEST_UNKNOWN` for the published image; a tag that fails to push leaves the job green (#308) | `podman inspect` gives the digest of the local copy, not of the manifest on the registry; the retry loop ends with `sleep 5` and returns 0 | Read the digest from `podman push --digestfile`, stop when a tag fails three times, and require one digest for all tags. The alias copy (`scripts/publish-alias.sh`) compares registry digests. Invariant: `test_publish_digest_comes_from_the_registry` |
 | 2026-11-25 | A cache restore in `build_core` or a chunk job stops with `stream error: stream ID 1; PROTOCOL_ERROR` and `tar: Error is not recoverable` (each nightly run since 2026-11-02, for example run 45344668715) | GHCR cuts the download of a large blob, and `oras blob fetch` cannot continue it | tuna-os/bst-ci#130: the restore continues with HTTP `Range` and checks the SHA-256 of the stream; the workflow pin moves to that commit |
 | 2026-11-25 | Chunk jobs fail at `xfce-linux/xfce4-screensaver.bst`: `meson.build:44:12: ERROR: Dependency "dbus-glib-1" not found, tried pkgconfig` (run 45344668715) | `dbus-glib.bst` ran a bare `./configure --prefix=/usr`, so the library and `dbus-glib-1.pc` went to `/usr/lib`; pkg-config in the SDK reads `%{libdir}` (`/usr/lib/<multiarch>`) | Remove the `configure-commands` override and pass the flags in `conf-local`, which keeps the project's configure arguments. Invariant: `test_dbus_glib_installs_into_the_project_libdir` |
+| 2026-12-04 | E2E install gates stayed green while the shipped installer config was never run (#299) | The gates wrote their own recipe (`composeFsBackend: true`) while the ISO ships `composeFsBackend: false`, and `fisherman-install.sh` wrote the hostname and a `rechunker-group-fix` override into the installed `/etc` | `lib_build_recipe` builds the recipe from the ISO's `recipe.json` and `images.json` (only disk, hostname and encryption are test-set); fisherman runs directly and its exit status decides. If the gate goes red, fix `recipe.json`/`images.json`, not the harness. Invariant: `test_install_gates_use_the_shipped_installer_config` |
 
 Add rows to this table as you change CI. See the organization `ci-fix-loop`
 skill. The
@@ -258,7 +259,7 @@ A change to one of these workflow files also runs that workflow.
 
 The plain and LUKS install tests build the same ISO and use different install
 paths. A change to their shared inputs (`xfce-linux/`, the justfiles,
-`scripts/lib-install-qemu.sh`, `scripts/fisherman-install.sh`) runs one of
+`scripts/lib-install-qemu.sh`) runs one of
 the two tests. The run number selects the test. Set the repository variable
 `E2E_ROUND_ROBIN_SIZE` to 2 to run both. A change to the install script or
 workflow of one test always runs that test. The two tests run fully on their
