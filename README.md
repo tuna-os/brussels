@@ -50,19 +50,15 @@ so an installed system continues to update. To move to the new name, run
 [`docs/migration-brussels.md`](docs/migration-brussels.md) for the checks
 and the schedule.
 
-## brussels-winblues: party like it is 1995, on Wayland
+## brussels-retro: a classic look, on Wayland
 
-![The brussels-winblues desktop: a file manager and the appearance settings with beveled gray windows, navy title bars, and an open Start menu](docs/images/winblues/hero.webp)
+Gray bevels. Navy title bars. A chunky taskbar. Below them is a 2026 system:
+an immutable image, XFCE, and a Wayland compositor (xfwl4) that draws this
+classic look. The variant is one small layer on top of Brussels.
 
-Gray bevels. Navy title bars. A chunky taskbar and a penguin on the Start
-button. Below them is a 2026 system: an immutable image, XFCE, and a Wayland
-compositor (xfwl4) that draws this classic look.
-
-The look is the [Chicago95](https://github.com/grassmunk/Chicago95) theme.
-The variant is one small layer on top of Brussels.
-
-**You cannot install it yet.** We have not published the image. See more
-pictures and the details in [`docs/winblues.md`](docs/winblues.md).
+**You cannot install it yet.** The package stays private until a build with
+the artwork and name changes of [issue 330](https://github.com/tuna-os/brussels/issues/330)
+has passed. See [`docs/retro.md`](docs/retro.md).
 
 ## Stable release channel
 
@@ -112,7 +108,7 @@ cosign verify-blob xfce-linux-live-<date>-<sha>.iso \
 - [Brussels on tunaos.org](https://tunaos.org/docs/brussels)
 - [Contribution guide](CONTRIBUTING.md)
 - [Documentation index](docs/README.md): the XFCE component set, the
-  session and screen lock, the `brussels-winblues` variant, signatures,
+  session and screen lock, the `brussels-retro` variant, signatures,
   and the CI and ISO pipeline
 
 ## License

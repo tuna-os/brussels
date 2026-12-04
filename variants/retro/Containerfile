@@ -1,0 +1,17 @@
+# brussels-retro: the xfce-linux image plus the Retro look.
+#
+# The build context is the checkout of oci/layers/brussels-retro.bst
+# (`just export-variant retro`), so this only adds that file tree on top
+# of the already exported base image. See docs/retro.md.
+ARG BASE_IMAGE=localhost/xfce-linux:latest
+FROM ${BASE_IMAGE}
+
+COPY . /
+
+# Mark the variant in os-release so bug reports can tell the
+# two images apart. Same OS, so ID and VERSION_ID stay.
+RUN sed -i -e '/^VARIANT=/d' -e '/^VARIANT_ID=/d' /usr/lib/os-release \
+    && printf 'VARIANT="retro"\nVARIANT_ID=retro\n' >> /usr/lib/os-release
+
+LABEL org.opencontainers.image.title="brussels-retro" \
+      org.opencontainers.image.description="Brussels (Xfce on xfwl4, Wayland) with the Retro theme"

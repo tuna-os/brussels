@@ -44,9 +44,9 @@ env:
   BST_TARGET: oci/xfce-linux.bst
   # Variant images laid over the base image in build_final, each from
   # oci/layers/brussels-<variant>.bst + variants/<variant>/Containerfile
-  # and published as ghcr.io/<owner>/brussels-<variant> (docs/winblues.md).
+  # and published as ghcr.io/<owner>/brussels-<variant> (docs/retro.md).
   # Space-separated; add a variant here to build and publish it.
-  VARIANTS: winblues
+  VARIANTS: retro
   BST2_IMAGE: registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2:64eb0b4930d57a92710822898fb73af6cc1ae35d
 
 concurrency:

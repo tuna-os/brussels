@@ -1,0 +1,72 @@
+"""brussels-retro: a layer over the base image, with no Windows-derived or third-party artwork (#330)."""
+
+from pathlib import Path
+
+import yaml
+
+REPO = Path(__file__).resolve().parents[2]
+THEME = REPO / "elements" / "retro" / "theme.bst"
+OLD_NAMES = ("Chicago95", "winblues", "Start")
+
+
+def _script():
+    return yaml.safe_load(THEME.read_text())["config"]["install-commands"][0]
+
+
+def test_variant_layer_has_no_runtime_dependencies():
+    """The compose must hold only the variant's own files, not the base image."""
+    layer = yaml.safe_load((REPO / "elements" / "oci" / "layers" / "brussels-retro.bst").read_text())
+    assert layer["kind"] == "compose"
+    for name in layer["build-depends"]:
+        element = yaml.safe_load((REPO / "elements" / name).read_text())
+        assert not element.get("depends"), f"{name} would pull its runtime dependencies into the layer"
+
+
+def test_theme_ships_only_gtk_xfwm4_and_notifyd_themes():
+    script = _script()
+    # No icon or cursor theme, sound, font, Plymouth theme or wallpaper is copied.
+    for unwanted in ("Icons/", "Cursors/", "sounds/", "Plymouth", "Extras/", "Fonts/", "colorschemes"):
+        assert unwanted not in script, unwanted
+    for removed in ("misc", "branding_W95", "throbber"):
+        assert removed in script, removed
+    # The audits that fail the build.
+    assert "artwork that must not ship is installed" in script
+    assert "still names itself" in script
+
+
+def test_theme_installs_under_neutral_name():
+    assert '"$themes/Retro"' in _script()
+
+
+def test_variant_is_built_and_published():
+    workflow = (REPO / ".github" / "workflows" / "build-multirunner.yml").read_text()
+    assert "VARIANTS: retro" in workflow
+    assert 'just export-variant "$v"' in workflow
+    assert "brussels-${v}" in workflow
+    containerfile = (REPO / "variants" / "retro" / "Containerfile").read_text()
+    assert "FROM ${BASE_IMAGE}" in containerfile
+    assert "VARIANT_ID=retro" in containerfile
+
+
+def test_variant_config_is_declared_in_policy():
+    policy = yaml.safe_load((REPO / "tests" / "xfce-policy.yml").read_text())
+    shipped = sorted(p.relative_to(REPO).as_posix() for p in (REPO / "files" / "retro").rglob("*.xml"))
+    assert shipped
+    for path in shipped:
+        assert path in policy["config_overrides"], path
+
+
+def test_shipped_config_uses_neutral_names():
+    for path in (REPO / "files" / "retro").rglob("*.xml"):
+        text = path.read_text()
+        for old in OLD_NAMES:
+            assert f'value="{old}' not in text, f"{path}: {old}"
+        assert "Hourglass" not in text
+
+
+def test_theme_license_is_in_the_image():
+    """GPL-3.0 section 4: recipients get the license text and the notices."""
+    licenses = REPO / "files/retro/usr/share/licenses/brussels-retro"
+    assert "Version 3, 29 June 2007" in (licenses / "GPL-3.0.txt").read_text()
+    assert "Chicago95" in (licenses / "NOTICE").read_text()  # upstream credit stays
+    assert "licenses/brussels-retro/CREDITS" in _script()

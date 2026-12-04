@@ -22,8 +22,8 @@ top-level docs instead:
   release tag.
 - **[`session-and-locking.md`](session-and-locking.md)** — how a session
   starts from GDM, and how the screen locks.
-- **[`winblues.md`](winblues.md)** — the `brussels-winblues` variant
-  (the Chicago95 theme on the same image), and how CI builds it.
+- **[`retro.md`](retro.md)** — the `brussels-retro` variant
+  (a classic theme on the same image), and how CI builds it.
 - **[`auto-qa-tuning.md`](auto-qa-tuning.md)** — the policy for the timeouts
   of the install test jobs. No workflow uses this policy at this time.
 - **[ci-and-iso-pipeline.md](ci-and-iso-pipeline.md)** — the full CI to

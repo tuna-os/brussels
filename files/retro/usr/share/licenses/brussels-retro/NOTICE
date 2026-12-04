@@ -1,0 +1,17 @@
+The Retro GTK, xfwm4 and notification themes in this directory tree are
+derived from the themes of the Chicago95 project by grassmunk and its
+contributors:
+
+  /usr/share/themes/Retro
+
+Upstream: https://github.com/grassmunk/Chicago95
+License, as upstream gives it in README.md: GPL-3.0+/MIT. GPL-3.0.txt is the
+text of the GNU General Public License, version 3. CREDITS is the file of
+the upstream source tree.
+
+Source and changes: elements/retro/theme.bst in
+https://github.com/tuna-os/brussels gives the upstream commit and the
+commands that remove files from the upstream tree and rename the theme.
+The project builds the files from that commit and does not edit them
+otherwise. The icon themes, cursors, sounds, fonts and wallpapers of
+upstream are not part of this image.
