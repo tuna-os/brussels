@@ -180,6 +180,24 @@ def test_chained_iso_requires_successful_same_repo_image_build():
     )
 
 
+def test_iso_verify_instructions_pin_the_signing_branch():
+    """The documented identity must name a branch, not only the workflow file.
+
+    A keyless certificate carries the ref the workflow ran from. A pattern
+    that ends at "build-iso.yml@" also accepts a signature made on any other
+    branch, where branch protection does not apply.
+    """
+    readme = (REPO / "README.md").read_text()
+    patterns = re.findall(r"--certificate-identity-regexp '([^']+)'", readme)
+    assert patterns, "README.md documents the ISO verify command"
+    main = "https://github.com/tuna-os/brussels/.github/workflows/build-iso.yml@refs/heads/main"
+    for pattern in patterns:
+        assert re.search(pattern, main), pattern
+        for ref in ("refs/heads/feature", "refs/heads/main-2", "refs/tags/v1", "refs/pull/1/merge"):
+            other = main.rsplit("@", 1)[0] + "@" + ref
+            assert not re.search(pattern, other), f"{pattern} accepts {ref}"
+
+
 def test_qemu_serial_readers_use_qemu_privileges():
     """Root QEMU can create 0600 logs; unprivileged grep silently times out."""
     recipes = (REPO / "iso.justfile").read_text()
