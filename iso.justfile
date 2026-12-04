@@ -40,11 +40,17 @@ build-bg target:
     echo "Build PID $! — tailing log (Ctrl-C is safe, build continues)"
     tail -f "${LOG}"
 
-container target:
+# payload_ref, when set, is the live session's base image (brussels#298): the
+# live root, kernel and initramfs then come from the same channel as the
+# embedded payload. Empty falls back to the Containerfile's BASE_IMAGE default.
+container target payload_ref="":
     #!/usr/bin/bash
     set -euo pipefail
     # Pre-squash base image to avoid disk explosion during multi-layer pulls
-    BASE_IMAGE=$(grep '^ARG BASE_IMAGE=' ./{{target}}/Containerfile | cut -d= -f2)
+    BASE_IMAGE='{{payload_ref}}'
+    if [[ -z "${BASE_IMAGE}" ]]; then
+        BASE_IMAGE=$(grep '^ARG BASE_IMAGE=' ./{{target}}/Containerfile | cut -d= -f2)
+    fi
     echo "Squashing base image: ${BASE_IMAGE}"
     SQUASH_CTR=$(sudo buildah from --pull-never "${BASE_IMAGE}" 2>/dev/null || sudo buildah from "${BASE_IMAGE}")
     sudo buildah commit --squash "${SQUASH_CTR}" oci-archive:/tmp/squashed-base.oci:"${BASE_IMAGE}"
@@ -77,7 +83,7 @@ iso-sd-boot target:
     # Read payload ref from file (defaults to localhost/<target>:latest if missing)
     PAYLOAD_REF="$(cat '{{target}}/payload_ref' 2>/dev/null | tr -d '[:space:]' || echo "localhost/{{target}}:latest")"
 
-    just debug={{debug}} installer_channel={{installer_channel}} container {{target}}
+    just debug={{debug}} installer_channel={{installer_channel}} container {{target}} "${PAYLOAD_REF}"
     mkdir -p {{output_dir}}
     OUTPUT_DIR=$(realpath "{{output_dir}}")
 

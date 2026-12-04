@@ -220,3 +220,13 @@ def test_live_session_name_comes_from_the_payload_image():
     # A payload with neither session stops the build.
     block = text[text.index('if [ -z "${LIVE_SESSION}" ]; then') :][:300]
     assert "exit 1" in block
+
+
+def test_container_derives_base_image_from_payload_ref():
+    """brussels#298: the live root must come from the payload's channel, not
+    the Containerfile default (:latest), or a stable ISO boots a nightly
+    kernel and initramfs."""
+    justfile = (REPO / "iso.justfile").read_text()
+    assert re.search(r'^container target payload_ref=""', justfile, re.M)
+    assert re.search(r"just [^\n]*container \{\{target\}\} \"\$\{PAYLOAD_REF\}\"", justfile)
+    assert "BASE_IMAGE='{{payload_ref}}'" in justfile
