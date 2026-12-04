@@ -90,7 +90,7 @@ tail -f /tmp/xfce-build-full.log
 
 # Check build status with BST dashboard
 cd ~/dev/xfce-linux
-just bst-dashboard
+just dashboard
 
 # Check container status
 podman ps | grep bst2
