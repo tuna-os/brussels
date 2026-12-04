@@ -78,9 +78,9 @@ image does not change. It needs Linux, KVM, and OVMF files.
    The tree does not contain files from the base image.
 4. `variants/retro/Containerfile` adds the tree on top of the base image as
    one layer.
-5. The `build_final` job in `build-multirunner.yml` builds the layer tree; the
-   `publish` job lays it over the signed base image, checks, and pushes it,
-   and `sign_final` signs it. The `VARIANTS` variable lists the variants.
+5. The `build_final` job in `build-multirunner.yml` builds the layer tree.
+   The `publish` job lays it over the signed base image, checks it, and
+   pushes it. The `sign_final` job signs it. The `VARIANTS` variable lists the variants.
 
 To build the variant on your computer, build and export the base image
 first. Then run `just export-variant retro`.

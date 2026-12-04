@@ -33,23 +33,24 @@ its own (tuna-os/brussels#352). Three jobs, only on `main` and `stable`:
 
 1. `build_final` builds and lints the image. It has no environment and no
    key. It pushes the unsigned image by digest to
-   `ghcr.io/tuna-os/brussels-staging`, a name that no system tracks, and
-   keeps the variant file trees as a workflow artifact.
+   `ghcr.io/tuna-os/brussels-staging`. No system tracks that name. It keeps
+   the variant file trees as a workflow artifact.
 2. `secure_boot_sign` is the only job with `TUNAOS_SB_KEY` and
    `TUNAOS_SB_CERT`. It checks out `installer-medium/secure-boot` of
    tuna-os/tunaOS at a pinned commit and nothing of this repository. It
-   pulls the staged digest, runs `image/sign-image.sh` (which reads the
-   image as files and never starts it) and pushes the result by digest to
-   the staging name.
-3. `publish` has no key. It pulls the signed digest, runs
-   `image/verify-image.sh` (`sbverify` with the certificate from the tunaOS
-   repository), builds the variant images on top, runs
-   `image/verify-image.sh` on each of them, and pushes the public tags.
+   pulls the digest of the unsigned image and runs `image/sign-image.sh`.
+   That script reads the image as files and never starts it. The job
+   pushes the result by digest to the same name.
+3. `publish` has no key. It pulls the signed digest and runs
+   `image/verify-image.sh`. That script uses `sbverify` with the certificate
+   from the tunaOS repository. The job builds the variant images on top and
+   runs `image/verify-image.sh` on each of them. Then it pushes the public
+   tags.
 
 `tests/pytest/test_secure_boot_environment.py` holds `secure_boot_sign` to a
-short list of steps: a job that reads the key may not run `just`, BuildStream,
-chunkah, another container, or an action other than the pinned tunaOS
-checkout.
+short list of steps. A job that reads the key must not run `just`,
+BuildStream, chunkah or another container. It must not use an action other
+than the pinned tunaOS checkout.
 
 ### The snakeoil signature
 
@@ -114,9 +115,10 @@ Be exact about the limits.
 The key is the secret `TUNAOS_SB_KEY`. The certificate is the secret
 `TUNAOS_SB_CERT`. One step of one job, `secure_boot_sign`, gets them, and
 that job runs no code of this repository. A runner gives the secrets of a
-job to every process of the job, so the job is the boundary, not the step:
-that is why the build and the publish run in other jobs. A pull request from
-a fork gets no secret.
+job to every process of the job. The job is the boundary, not the step.
+For this reason the build and the publish run in other jobs.
+
+A pull request from a fork gets no secret.
 
 ### The target
 
