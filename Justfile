@@ -16,8 +16,8 @@ export image_tag := env("BUILD_IMAGE_TAG", "latest")
 export base_dir := env("BUILD_BASE_DIR", ".")
 export filesystem := env("BUILD_FILESYSTEM", "ext4")
 
-# Same bst2 container image CI uses -- pinned by SHA for reproducibility
-export bst2_image := env("BST2_IMAGE", "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2:latest")
+# Same bst2 container image CI uses -- pinned by digest (tag bst2:64eb0b4930d57a92710822898fb73af6cc1ae35d)
+export bst2_image := env("BST2_IMAGE", "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2@sha256:2ca3b449b594e9284bd60f436a4efad1365116b7d3d7129fd08b7a4f459d3561")
 
 # VM settings
 export vm_ram := env("VM_RAM", "8192")
@@ -204,7 +204,7 @@ chunkify image_ref:
         --security-opt label=type:unconfined_t \
         -v "${MERGED}:/chunkah:ro" \
         -e "CHUNKAH_CONFIG_STR=$CONFIG" \
-        quay.io/coreos/chunkah:latest build --max-layers 128 \
+        quay.io/coreos/chunkah@sha256:71e593421c5de7dcc7c8c5c50e98d3bac572055a76f399f61a491d123c20a523 build --max-layers 128 \
         | $SUDO_CMD podman load)
 
     echo "$LOADED"
