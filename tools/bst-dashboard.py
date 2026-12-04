@@ -9,6 +9,7 @@ Usage:
 Options:
     --log FILE        Build log to tail (default: $BST_LOG or /var/tmp/bst-build.log)
     --port PORT       HTTP port (default: $BST_DASHBOARD_PORT or 8765)
+    --bind ADDRESS    Address to listen on (default: $BST_DASHBOARD_BIND or 127.0.0.1)
     --target TARGET   BST element to build via the Start button (default: $BST_TARGET or oci/xfce-linux.bst)
     --project DIR     Project source directory mounted into container (default: $BST_PROJECT or the repository root)
     --bst-image IMAGE BST2 container image (default: $BST2_IMAGE or auto-detect from running container)
@@ -23,6 +24,7 @@ import argparse
 import datetime
 import threading
 import subprocess
+import urllib.parse
 import multiprocessing
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from socketserver import ThreadingMixIn
@@ -65,6 +67,7 @@ def _parse_args():
     p = argparse.ArgumentParser(add_help=False)
     p.add_argument("--log",       default=None)
     p.add_argument("--port",      type=int, default=None)
+    p.add_argument("--bind",      default=None)
     p.add_argument("--target",    default=None)
     p.add_argument("--project",   default=None)
     p.add_argument("--bst-image", default=None, dest="bst_image")
@@ -79,6 +82,9 @@ _args = _parse_args()
 
 LOG_FILE    = _args.log       or os.environ.get("BST_LOG",              "/var/tmp/bst-build.log")
 PORT        = _args.port      or int(os.environ.get("BST_DASHBOARD_PORT", "8765"))
+# Loopback unless asked otherwise: the API starts and stops a privileged build
+# and has no authentication. Caddy and Tailscale Serve both proxy to loopback.
+BIND        = _args.bind      or os.environ.get("BST_DASHBOARD_BIND",   "127.0.0.1")
 BST_TARGET  = _args.target    or os.environ.get("BST_TARGET",           "oci/xfce-linux.bst")
 PROJECT_DIR = _args.project   or os.environ.get("BST_PROJECT",          os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BST2_IMAGE  = _args.bst_image or os.environ.get("BST2_IMAGE",           _DEFAULT_BST2_IMAGE)
@@ -354,6 +360,22 @@ with open(DASHBOARD_HTML_PATH, encoding="utf-8") as dashboard_html:
 
 # ── HTTP handler ───────────────────────────────────────────────────────────────
 
+def _log_path_in_bst_logs(candidate: str) -> "str | None":
+    """Return the resolved path when it is inside the BuildStream log directory.
+
+    Links are resolved and whole path components compared: a string prefix
+    also matches a sibling such as logs-old/, and a link inside the directory
+    can point anywhere.
+    """
+    bst_logs = os.path.realpath(os.path.expanduser("~/.cache/buildstream/logs"))
+    resolved = os.path.realpath(candidate)
+    try:
+        inside = os.path.commonpath([resolved, bst_logs]) == bst_logs
+    except ValueError:
+        return None
+    return resolved if inside else None
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass  # silence access log
@@ -376,9 +398,26 @@ class Handler(BaseHTTPRequestHandler):
             path = path[4:] or "/"
         return path, query
 
+    def _same_origin(self) -> bool:
+        """Refuse a POST that a page on another site made the browser send.
+
+        Browsers put Origin on every cross-site POST. Clients that send none
+        (curl, scripts) are not browsers and are let through.
+        """
+        origin = self.headers.get("Origin")
+        if not origin:
+            return True
+        origin_host = urllib.parse.urlsplit(origin).netloc
+        hosts = {self.headers.get("Host"), self.headers.get("X-Forwarded-Host")}
+        return bool(origin_host) and origin_host in hosts
+
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
         self.rfile.read(length)
+        if not self._same_origin():
+            self.send_response(403)
+            self.end_headers()
+            return
         path, _ = self._norm_path()
         if path == "/api/start":
             ok = start_build()
@@ -420,15 +459,11 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
         elif path == "/api/log":
-            import urllib.parse
             params = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
             log_path = None
             if "path" in params:
                 # Direct path (for failures) — validate it stays inside buildstream logs
-                candidate = urllib.parse.unquote(params["path"])
-                bst_logs = os.path.expanduser("~/.cache/buildstream/logs")
-                if os.path.abspath(candidate).startswith(bst_logs):
-                    log_path = candidate
+                log_path = _log_path_in_bst_logs(urllib.parse.unquote(params["path"]))
             elif "hash" in params:
                 h = params["hash"]
                 with STATE._lock:
@@ -469,8 +504,8 @@ if __name__ == "__main__":
     tailer = threading.Thread(target=tail_log, daemon=True)
     tailer.start()
 
-    server = ThreadedHTTPServer(("0.0.0.0", PORT), Handler)
-    print(f"BST Dashboard  http://localhost:{PORT}/")
+    server = ThreadedHTTPServer((BIND, PORT), Handler)
+    print(f"BST Dashboard  http://{BIND}:{PORT}/")
     print(f"  log:     {LOG_FILE}")
     print(f"  target:  {BST_TARGET}")
     print(f"  project: {PROJECT_DIR}")
