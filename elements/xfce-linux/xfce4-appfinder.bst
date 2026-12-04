@@ -20,4 +20,4 @@ sources:
 - kind: git_repo
   url: xfce:xfce/xfce4-appfinder.git
   track: xfce4-appfinder-4.21.*
-  ref: xfce4-appfinder-4.21.1-0-g1ce6be94d8bc0abdd8fd565a55133a1be90496b8
+  ref: xfce4-appfinder-4.21.2-0-g14351de5c086a43caeb4253a48a346e5f7173a0c
