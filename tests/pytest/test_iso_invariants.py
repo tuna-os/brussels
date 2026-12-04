@@ -263,3 +263,16 @@ def test_live_session_name_comes_from_the_payload_image():
     # A payload with neither session stops the build.
     block = text[text.index('if [ -z "${LIVE_SESSION}" ]; then') :][:300]
     assert "exit 1" in block
+
+
+def test_iso_is_signed_and_uploaded_only_from_main():
+    """A manual run on a branch must not sign or replace the public ISO (#296)."""
+    workflow = (REPO / ".github/workflows/build-iso.yml").read_text()
+    for name in ("Install cosign", "Sign ISO (cosign keyless)", "Upload ISO to Cloudflare R2"):
+        step = workflow.split(f"- name: {name}\n", 1)[1].split("- name:", 1)[0]
+        condition = re.search(r"^\s+if: (.*)$", step, re.M)
+        assert condition, f"{name} has no condition"
+        assert "github.ref == 'refs/heads/main'" in condition.group(1), name
+        assert "||" not in condition.group(1), name
+    signing = workflow.split("cosign verify-blob", 1)[1].split("- name:", 1)[0]
+    assert "build-iso\\.yml@refs/heads/main$" in signing
