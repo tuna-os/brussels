@@ -1,6 +1,6 @@
 # brussels-retro
 
-brussels-retro gives the desktop a classic look: gray bevels, navy title
+brussels-retro gives the desktop a classic look. It has gray bevels, navy title
 bars, and one bottom panel with an application menu, a task list, a tray, and
 a clock. Below that look is Brussels: an immutable bootc image with XFCE and a
 Wayland session. xfwl4, the Wayland compositor of XFCE, draws the window
@@ -8,11 +8,11 @@ frames of the Retro theme. The menu, the panel, and the applications are the
 XFCE programs, with no changes.
 
 **There is no public image yet.** You cannot pull or install it. The package
-`ghcr.io/tuna-os/brussels-retro` stays private and is not promoted until a
+`ghcr.io/tuna-os/brussels-retro` stays private. Nobody promotes it until a
 build with the changes of [issue 330](https://github.com/tuna-os/brussels/issues/330)
 has passed. The owner decided that on 2026-12-04.
 
-The old pictures of the variant are removed. They showed the earlier icons,
+We removed the old pictures of the variant. They showed the earlier icons,
 cursors, names, and the "Start" label. New pictures come from a build of
 this layer: see [How to make the pictures](#how-to-make-the-pictures).
 
@@ -22,24 +22,25 @@ The earlier version of this variant was called brussels-winblues and used the
 Chicago95 theme as is. Issue 330 asked the owner about its artwork and name
 risks. The decision was to remove them:
 
-- The icon theme and the cursor themes of Chicago95 are not shipped. Many of
-  their icons follow the artwork of Windows 95 (trash, folders, computer,
-  control panel, cursors, hourglass), and others show the marks of other
-  products. The image keeps the icon and cursor themes of the base image.
+- The image does not include the icon theme and the cursor themes of
+  Chicago95. Many of their icons follow the artwork of Windows 95 (trash,
+  folders, computer, control panel, cursors, hourglass). Others show the marks
+  of other products. The image keeps the icon and cursor themes of the base image.
 - Nothing in the image names or shows the marks of other products. The
-  first list of the removed marks (Firefox, Netscape, Yahoo, Adobe, WinRAR,
-  FileZilla, mIRC, ZoneAlarm, MTV, AIM, Java) went with the icon theme.
+  first list of removed marks went with the icon theme. It named Firefox,
+  Netscape, Yahoo, Adobe, WinRAR, FileZilla, mIRC, ZoneAlarm, MTV, AIM, and
+  Java.
 - The names "Chicago95", "winblues", and the "Start" label are gone. The
   image is `brussels-retro`, the theme is `Retro`, and the panel button says
   "Menu". The credit to the Chicago95 project stays in the license notice,
-  because its license requires it.
+  because its license needs it.
 - Brussels stays Wayland-only. The session did not change.
 
-What remains, and is open:
+These items remain open:
 
 - The GTK, xfwm4, and notification themes still come from the Chicago95
-  source tree, with the Windows flag, Internet Explorer, and word mark images
-  removed. Their widget style is the classic look itself. Nobody has reviewed
+  source tree. We removed the Windows flag, Internet Explorer, and wordmark
+  images. Their widget style is the classic look itself. Nobody has reviewed
   whether that style needs a new design. The owner can ask for one.
 - Nobody has built the image since this change. The package stays private
   until that build passes and someone looks at the pictures.
@@ -99,12 +100,12 @@ The build of `theme.bst` stops if one of these is present:
 ## Gaps under xfwl4
 
 xfwl4 reads the `theme` property of the xfwm4 channel. It draws the xfwm4
-theme from its `themerc` file and its XPM and PNG images.
+theme from its `themerc` file. It also reads the XPM and PNG images.
 
 These items do not work, or nobody has tested them yet:
 
 - **Applications that draw their own title bar.** An application with a
-  header bar draws its own title bar and does not get the xfwm4 theme. Most
+  header bar draws its own title bar. It does not get the xfwm4 theme. Most
   GTK 4 and libadwaita applications are of this type.
 - **Whisker Menu, the volume plugin, and the notification plugin.** The image
   does not build these panel plugins yet. The panel uses only the plugins
