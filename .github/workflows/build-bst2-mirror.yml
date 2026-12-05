@@ -21,11 +21,11 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Pull and re-push bst2
         run: |
-          podman pull registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2:latest
-          BST_VER=$(podman run --rm registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2:latest bst --version)
+          podman pull registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2@sha256:2ca3b449b594e9284bd60f436a4efad1365116b7d3d7129fd08b7a4f459d3561
+          BST_VER=$(podman run --rm registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2@sha256:2ca3b449b594e9284bd60f436a4efad1365116b7d3d7129fd08b7a4f459d3561 bst --version)
           echo "BST version: $BST_VER"
-          podman tag registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2:latest ghcr.io/tuna-os/bst2:latest
-          podman tag registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2:latest "ghcr.io/tuna-os/bst2:${BST_VER}"
+          podman tag registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2@sha256:2ca3b449b594e9284bd60f436a4efad1365116b7d3d7129fd08b7a4f459d3561 ghcr.io/tuna-os/bst2:latest
+          podman tag registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2@sha256:2ca3b449b594e9284bd60f436a4efad1365116b7d3d7129fd08b7a4f459d3561 "ghcr.io/tuna-os/bst2:${BST_VER}"
           podman push ghcr.io/tuna-os/bst2:latest
           podman push "ghcr.io/tuna-os/bst2:${BST_VER}"
           echo "Pushed ghcr.io/tuna-os/bst2:${BST_VER}"
