@@ -12,9 +12,10 @@ on:
   # on every commit — the daily schedule is enough. Use workflow_dispatch
   # to build on demand.
   schedule:
-    # Daily at 23:30 UTC (5:00 AM IST) — early morning, 1h before tromso's
-    # slot to reduce org-wide runner contention (#93).
-    - cron: '30 23 * * *'
+    # Daily at 16:00 UTC (21:30 IST). Tromso starts at 00:30 and runs
+    # about 6 hours, ohio starts at 08:00; this slot keeps the three
+    # nightlies from sharing the org's runners (tuna-os/bst-ci#142).
+    - cron: '0 16 * * *'
   workflow_dispatch:
     inputs:
       push_image:
