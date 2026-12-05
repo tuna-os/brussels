@@ -25,6 +25,7 @@ snapshot_exceptions:
 # git-format-patch exports that carry upstream commit headers instead.
 patch_policy_skip:
   - patches/freedesktop-sdk
+  - patches/freedesktop-sdk-dakota
   - patches/gnome-build-meta
 
 # xfconf channel files the image ships, keyed by repository path. `properties`

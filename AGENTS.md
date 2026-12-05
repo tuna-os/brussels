@@ -9,7 +9,7 @@ started.
 ## Architecture
 
 - **Base**: gnome-build-meta's gnomeos OCI image (junction `gnome-build-meta.bst`,
-  branch gnome-50) — provides freedesktop-sdk, systemd, kernel, bootc,
+  branch gnome-51) — provides freedesktop-sdk, systemd, kernel, bootc,
   plymouth, GDM.
 - **XFCE layer**: `elements/xfce-linux/` (xfconf, libxfce4*, xfwl4 compositor,
   session config) composed in `elements/oci/layers/`, final target
@@ -24,11 +24,21 @@ started.
   recipes. See `docs/ci-and-iso-pipeline.md` for the full chain and the
   CI troubleshooting log.
 
+## Junctions follow Dakota
+
+The two junctions (`elements/freedesktop-sdk.bst`, `elements/gnome-build-meta.bst`)
+use the refs, options and patch queues of projectbluefin/dakota. Junction
+elements then have Dakota's cache keys and come from
+cache.projectbluefin.io instead of a local build (tuna-os/bst-ci#142).
+When Dakota moves a ref or changes a patch, make the same change here.
+Brussels adds only `patches/gnome-build-meta/0100-*.patch` (GNOME MR 4289)
+and the overrides that its comments explain.
+
 ## Reference repos are authoritative
 
 Never invent workarounds for build issues. For infrastructure, bootc,
 systemd, initramfs, OCI composition: copy patterns from
-gnome-build-meta (gitlab.gnome.org/GNOME/gnome-build-meta, branch gnome-50)
+gnome-build-meta (gitlab.gnome.org/GNOME/gnome-build-meta, branch gnome-51)
 and projectbluefin/dakota. For XFCE package specifics: Arch PKGBUILDs and
 gitlab.xfce.org upstream.
 

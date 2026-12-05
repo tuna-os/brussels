@@ -14,6 +14,8 @@ sources:
 
 build-depends:
 - gnome-build-meta.bst:freedesktop-sdk.bst:public-stacks/runtime-minimal.bst
+# runtime-minimal has no shell on freedesktop-sdk 26.08.
+- core/sandbox-tools.bst
 - gnome-build-meta.bst:freedesktop-sdk.bst:components/librsvg.bst
 
 # Depend on the GNOME theme so this element stages after it in the compose
