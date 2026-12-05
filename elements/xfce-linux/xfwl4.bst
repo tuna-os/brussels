@@ -7,6 +7,7 @@ build-depends:
 - freedesktop-sdk.bst:public-stacks/buildsystem-make.bst
 - freedesktop-sdk.bst:components/pkg-config.bst
 - freedesktop-sdk.bst:components/rust.bst
+- xfce-linux/libdisplay-info-0.3-static.bst
 
 depends:
 - freedesktop-sdk.bst:public-stacks/runtime-minimal.bst
@@ -17,7 +18,6 @@ depends:
 - freedesktop-sdk.bst:components/libdrm.bst
 - freedesktop-sdk.bst:components/libinput.bst
 - freedesktop-sdk.bst:components/libseat.bst
-- freedesktop-sdk.bst:components/libdisplay-info.bst
 - freedesktop-sdk.bst:components/systemd.bst
 - freedesktop-sdk.bst:components/pixman.bst
 - freedesktop-sdk.bst:components/libxkbcommon.bst
@@ -1640,7 +1640,8 @@ config:
   build-commands:
   - |
     cd xfwl4
-    export PKG_CONFIG_PATH="/usr/lib64/pkgconfig:/usr/lib/pkgconfig:/usr/share/pkgconfig"
+    # libdisplay-info 0.3 comes first: see xfce-linux/libdisplay-info-0.3-static.bst
+    export PKG_CONFIG_PATH="/usr/lib/xfwl4/libdisplay-info-0.3/lib/pkgconfig:/usr/lib64/pkgconfig:/usr/lib/pkgconfig:/usr/share/pkgconfig"
     export RUSTFLAGS="-C relocation-model=pic"
     cargo build --release --offline --frozen --no-default-features -F udev -F egl -F xwayland -F gettext-system
 

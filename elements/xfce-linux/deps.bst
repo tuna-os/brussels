@@ -41,4 +41,4 @@ depends:
   - gnome-build-meta.bst:freedesktop-sdk-extra.bst:components/just.bst
   - gnome-build-meta.bst:freedesktop-sdk-extra.bst:components/wl-clipboard.bst
   - freedesktop-sdk.bst:components/libseat.bst
-  - freedesktop-sdk.bst:components/libdisplay-info.bst
+  - gnome-build-meta.bst:core-deps/libdisplay-info.bst
