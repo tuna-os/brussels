@@ -24,3 +24,7 @@ sources:
 - kind: tar
   url: xfce_archive:src/xfce/xfce4-dev-tools/4.21/xfce4-dev-tools-4.21.2.tar.bz2
   ref: a43f726a082b589186d9e6ed076101d41249d1e22bbe61448037550190d7f75a
+
+# Experiment salt for tuna-os/bst-ci#142 (E2); not for merge.
+environment:
+  BSTCI_EXPERIMENT_SALT: "e2-b1"
