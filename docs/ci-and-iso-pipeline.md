@@ -89,8 +89,12 @@ They recover after they refresh the GHCR caches.
 3. `xfce-linux/src/build-iso.sh` assembles a systemd-boot UEFI ISO.
 
 The live session automatically logs in to XFCE on Wayland through xfwl4 as
-`liveuser`. It starts `org.tunaos.InstallerXfce` from the OCI flatpak remote
-for tuna-os. A symbolic link at `/usr/local/bin/fisherman` points to fisherman.
+`liveuser`. It starts `org.tunaos.InstallerXfce`, built into the ISO from the Flatpak OCI bundle
+`ghcr.io/tuna-os/bootc-installer:xfce-x86_64`, pinned by manifest digest
+(`INSTALLER_OCI_DIGEST`, Containerfile stage `installer-flatpak`): skopeo
+fetches it, `flatpak build-import-bundle --oci` imports it, and
+`install-flatpaks.sh` installs it from a temporary `file://` remote that it
+deletes. No Flatpak remote of TunaOS is used. A symbolic link at `/usr/local/bin/fisherman` points to fisherman.
 It uses the shared `org.tunaos.Installer.install` polkit action. See
 INSTALLER-FRONTENDS.md in the organization workspace.
 

@@ -230,8 +230,8 @@ mkdir -p /etc/tuna-installer
 cp "$SCRIPT_DIR/etc/bootc-installer/images.json" /etc/tuna-installer/images.json
 
 # ── Installer autostart (XFCE variant) ────────────────────────────────────────
-# org.tunaos.InstallerXfce is installed from the tuna-os remote by
-# install-flatpaks.sh; it reads /etc/tuna-installer/ config (INSTALLER-FRONTENDS.md).
+# org.tunaos.InstallerXfce is built into the ISO from its digest-pinned OCI
+# bundle by install-flatpaks.sh; it reads /etc/tuna-installer/ config (INSTALLER-FRONTENDS.md).
 INSTALLER_APP_ID="org.tunaos.InstallerXfce"
 
 mkdir -p /etc/xdg/autostart
