@@ -74,3 +74,16 @@ def test_pin_matches_the_multirunner_workflow_pin():
     workflow = (REPO / ".github" / "workflows" / "build-multirunner.yml").read_text()
     pins = set(re.findall(r"tuna-os/bst-ci/\.github/workflows/multirunner-build\.yml@([0-9a-f]{40})", workflow))
     assert pins == {pin}
+
+
+def test_local_cache_runs_the_same_bst_ci_commit():
+    """`just bootstrap-cache` reads the archives build_final restores.
+
+    bst-ci owns the archive format, so the local reader and the CI writer
+    must be the same commit.
+    """
+    pin = re.search(r"^BST_CI_COMMIT=([0-9a-f]{40})$", SCRIPT, re.MULTILINE).group(1)
+    local_cache = (REPO / "just" / "local-cache.just").read_text()
+    rev = re.search(r'^export bst_ci_rev\s*:=\s*"([0-9a-f]{40})"', local_cache, re.MULTILINE)
+    assert rev, "bst_ci_rev is not defined in just/local-cache.just"
+    assert rev.group(1) == pin
