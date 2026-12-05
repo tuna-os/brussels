@@ -1,5 +1,15 @@
+From: tuna-os/brussels
+Subject: [PATCH] Generate Secure Boot key sources (GNOME MR 4289)
+
+Port of gnome-build-meta!4289 to 51.1-36, on top of Dakota's queue.
+Every `kind: local` source under files/boot-keys/ becomes a
+`kind: generated` source, made by files/boot-keys/Makefile under
+~/.config/buildstream-generate/<key_mode>. The new key_mode option
+(default snakeoil) selects the Makefile's IMPORT_MODE. With it,
+gnome-build-meta resolves without the private key files in the tree.
+
 diff --git a/elements/gnomeos-deps/shim.bst b/elements/gnomeos-deps/shim.bst
-index c30927f20..2b09e4aa2 100644
+index 7a0df70d..492a4a4a 100644
 --- a/elements/gnomeos-deps/shim.bst
 +++ b/elements/gnomeos-deps/shim.bst
 @@ -14,8 +14,8 @@ sources:
@@ -13,12 +23,31 @@ index c30927f20..2b09e4aa2 100644
    directory: boot-keys
  
  build-depends:
-diff --git a/elements/gnomeos/debug/layer.bst b/elements/gnomeos/debug/layer.bst
-index c5d33564e..b542ebaa4 100644
---- a/elements/gnomeos/debug/layer.bst
-+++ b/elements/gnomeos/debug/layer.bst
-@@ -10,10 +10,10 @@ build-depends:
-     location: '/sysroot-debug'
+diff --git a/elements/gnomeos/codecs-extra/image.bst b/elements/gnomeos/codecs-extra/image.bst
+index 7c9326f4..9af0fba3 100644
+--- a/elements/gnomeos/codecs-extra/image.bst
++++ b/elements/gnomeos/codecs-extra/image.bst
+@@ -12,10 +12,10 @@ build-depends:
+     location: '/sysroot'
+ 
+ sources:
+-- kind: local
+-  path: files/boot-keys/SYSEXT.key
+-- kind: local
+-  path: files/boot-keys/SYSEXT.crt
++- kind: generated
++  path: SYSEXT.key
++- kind: generated
++  path: SYSEXT.crt
+ 
+ variables:
+   repart-seed: 42a68ae3-36dd-4549-a0e6-47404842b63e
+diff --git a/elements/gnomeos/debug/image.bst b/elements/gnomeos/debug/image.bst
+index ed384e93..0c972caf 100644
+--- a/elements/gnomeos/debug/image.bst
++++ b/elements/gnomeos/debug/image.bst
+@@ -12,10 +12,10 @@ build-depends:
+     location: '/sysroot'
  
  sources:
 -- kind: local
@@ -32,12 +61,12 @@ index c5d33564e..b542ebaa4 100644
  
  variables:
    repart-seed: 0dc2e590-c162-4ed3-992f-75ddb3fdbb65
-diff --git a/elements/gnomeos/devel/layer.bst b/elements/gnomeos/devel/layer.bst
-index ca487f70e..9576c82f3 100644
---- a/elements/gnomeos/devel/layer.bst
-+++ b/elements/gnomeos/devel/layer.bst
-@@ -15,10 +15,10 @@ build-depends:
-     location: '/sysroot-devel'
+diff --git a/elements/gnomeos/devel/image.bst b/elements/gnomeos/devel/image.bst
+index 3d7991fb..8db8b59b 100644
+--- a/elements/gnomeos/devel/image.bst
++++ b/elements/gnomeos/devel/image.bst
+@@ -12,10 +12,10 @@ build-depends:
+     location: '/sysroot'
  
  sources:
 -- kind: local
@@ -50,12 +79,68 @@ index ca487f70e..9576c82f3 100644
 +  path: SYSEXT.crt
  
  variables:
-   sysroot-seed: df2427db-01ec-4c99-96b1-be3edb3cd9f6
+   repart-seed: 53752261-a988-42fb-a585-b35ae0ab2af4
+diff --git a/elements/gnomeos/efi-keys.bst b/elements/gnomeos/efi-keys.bst
+index e5927d79..907a3d7f 100644
+--- a/elements/gnomeos/efi-keys.bst
++++ b/elements/gnomeos/efi-keys.bst
+@@ -1,29 +1,29 @@
+ kind: manual
+ 
+ sources:
+-- kind: local
+-  path: files/boot-keys/PK.key
+-- kind: local
+-  path: files/boot-keys/PK.crt
+-- kind: local
+-  path: files/boot-keys/PK_MIC.key
+-- kind: local
+-  path: files/boot-keys/PK_MIC.crt
+-- kind: local
+-  path: files/boot-keys/KEK.key
+-- kind: local
+-  path: files/boot-keys/KEK.crt
+-- kind: local
+-  path: files/boot-keys/KEK_MIC.key
+-- kind: local
+-  path: files/boot-keys/KEK_MIC.crt
+-- kind: local
+-  path: files/boot-keys/DB.crt
+-- kind: local
+-  path: files/boot-keys/extra-kek
++- kind: generated
++  path: PK.key
++- kind: generated
++  path: PK.crt
++- kind: generated
++  path: PK_MIC.key
++- kind: generated
++  path: PK_MIC.crt
++- kind: generated
++  path: KEK.key
++- kind: generated
++  path: KEK.crt
++- kind: generated
++  path: KEK_MIC.key
++- kind: generated
++  path: KEK_MIC.crt
++- kind: generated
++  path: DB.crt
++- kind: generated
++  path: extra-kek
+   directory: extra-kek
+-- kind: local
+-  path: files/boot-keys/extra-db
++- kind: generated
++  path: extra-db
+   directory: extra-db
+ - kind: git_repo
+   url: github:microsoft/secureboot_objects.git
 diff --git a/elements/gnomeos/fwupd-efi-signed.bst b/elements/gnomeos/fwupd-efi-signed.bst
-index 04d0b34b8..f19c8d7aa 100644
+index 35eaa410..216dbe84 100644
 --- a/elements/gnomeos/fwupd-efi-signed.bst
 +++ b/elements/gnomeos/fwupd-efi-signed.bst
-@@ -20,7 +20,7 @@ config:
+@@ -21,7 +21,7 @@ config:
      install -Dm644 -t "%{install-root}%{libexecdir}/fwupd/efi" "fwupd%{efi-arch}.efi.signed"
  
  sources:
@@ -68,7 +153,7 @@ index 04d0b34b8..f19c8d7aa 100644
 +- kind: generated
 +  path: VENDOR.crt
 diff --git a/elements/gnomeos/import-deployment-pub-key.bst b/elements/gnomeos/import-deployment-pub-key.bst
-index 913951658..81b661aed 100644
+index 91395165..81b661ae 100644
 --- a/elements/gnomeos/import-deployment-pub-key.bst
 +++ b/elements/gnomeos/import-deployment-pub-key.bst
 @@ -1,8 +1,8 @@
@@ -83,10 +168,10 @@ index 913951658..81b661aed 100644
  runtime-depends:
  - freedesktop-sdk.bst:components/systemd.bst
 diff --git a/elements/gnomeos/initramfs/signed-modules.bst b/elements/gnomeos/initramfs/signed-modules.bst
-index ebdfa7cb1..a6cfc6bc6 100644
+index 783ab6d1..96ad35dc 100644
 --- a/elements/gnomeos/initramfs/signed-modules.bst
 +++ b/elements/gnomeos/initramfs/signed-modules.bst
-@@ -30,7 +30,7 @@ variables:
+@@ -31,7 +31,7 @@ variables:
    strip-binaries: ''
  
  sources:
@@ -99,10 +184,10 @@ index ebdfa7cb1..a6cfc6bc6 100644
 +- kind: generated
 +  path: modules/linux-module-cert.crt
 diff --git a/elements/gnomeos/initramfs/signed-nvidia-modules.bst b/elements/gnomeos/initramfs/signed-nvidia-modules.bst
-index 50370193d..b6ace990e 100644
+index ff228def..aaf416bd 100644
 --- a/elements/gnomeos/initramfs/signed-nvidia-modules.bst
 +++ b/elements/gnomeos/initramfs/signed-nvidia-modules.bst
-@@ -33,7 +33,7 @@ config:
+@@ -34,7 +34,7 @@ config:
      cp -rT /usr/lib/firmware '%{install-root}%{indep-libdir}/firmware'
  
  sources:
@@ -115,7 +200,7 @@ index 50370193d..b6ace990e 100644
 +- kind: generated
 +  path: modules/linux-module-cert.crt
 diff --git a/elements/gnomeos/linux-module-cert.bst b/elements/gnomeos/linux-module-cert.bst
-index d740dfeb8..1dc663e15 100644
+index d740dfeb..1dc663e1 100644
 --- a/elements/gnomeos/linux-module-cert.bst
 +++ b/elements/gnomeos/linux-module-cert.bst
 @@ -4,5 +4,5 @@ config:
@@ -126,12 +211,12 @@ index d740dfeb8..1dc663e15 100644
 -  path: files/boot-keys/modules
 +- kind: generated
 +  path: modules
-diff --git a/elements/gnomeos/nvidia-modules/layer.bst b/elements/gnomeos/nvidia-modules/layer.bst
-index c460e95dc..b57145fbb 100644
---- a/elements/gnomeos/nvidia-modules/layer.bst
-+++ b/elements/gnomeos/nvidia-modules/layer.bst
-@@ -10,10 +10,10 @@ build-depends:
-     location: '/sysroot-nvidia-modules'
+diff --git a/elements/gnomeos/nvidia-modules/image.bst b/elements/gnomeos/nvidia-modules/image.bst
+index ea03d4da..4ca89c77 100644
+--- a/elements/gnomeos/nvidia-modules/image.bst
++++ b/elements/gnomeos/nvidia-modules/image.bst
+@@ -12,10 +12,10 @@ build-depends:
+     location: '/sysroot'
  
  sources:
 -- kind: local
@@ -145,12 +230,12 @@ index c460e95dc..b57145fbb 100644
  
  variables:
    repart-seed: a19b0f25-42ac-4c92-8921-d8d4079ec140
-diff --git a/elements/gnomeos/nvidia-runtime/layer.bst b/elements/gnomeos/nvidia-runtime/layer.bst
-index b1d630d6d..93406141b 100644
---- a/elements/gnomeos/nvidia-runtime/layer.bst
-+++ b/elements/gnomeos/nvidia-runtime/layer.bst
-@@ -15,10 +15,10 @@ build-depends:
-     location: '/sysroot-nvidia-runtime'
+diff --git a/elements/gnomeos/nvidia-runtime/image.bst b/elements/gnomeos/nvidia-runtime/image.bst
+index f6ba9686..1dad400f 100644
+--- a/elements/gnomeos/nvidia-runtime/image.bst
++++ b/elements/gnomeos/nvidia-runtime/image.bst
+@@ -12,10 +12,10 @@ build-depends:
+     location: '/sysroot'
  
  sources:
 -- kind: local
@@ -163,9 +248,9 @@ index b1d630d6d..93406141b 100644
 +  path: SYSEXT.crt
  
  variables:
-   sysroot-seed: df2427db-01ec-4c99-96b1-be3edb3cd9f6
+   repart-seed: 53752261-a988-42fb-a585-b35ae0ab2af4
 diff --git a/elements/gnomeos/public-keys.bst b/elements/gnomeos/public-keys.bst
-index 73c4a0388..de4751af1 100644
+index 0e0578eb..9ddf9d02 100644
 --- a/elements/gnomeos/public-keys.bst
 +++ b/elements/gnomeos/public-keys.bst
 @@ -1,10 +1,10 @@
@@ -182,12 +267,12 @@ index 73c4a0388..de4751af1 100644
 +  path: fstab-tpm2-pcr-public.pem
  
  build-depends:
- - freedesktop-sdk.bst:public-stacks/runtime-minimal.bst
+ - freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
 diff --git a/elements/gnomeos/replace-signed-systemd-boot.bst b/elements/gnomeos/replace-signed-systemd-boot.bst
-index 5f04ae969..c23ef41b8 100644
+index 35e188f4..862d343b 100644
 --- a/elements/gnomeos/replace-signed-systemd-boot.bst
 +++ b/elements/gnomeos/replace-signed-systemd-boot.bst
-@@ -22,7 +22,7 @@ public:
+@@ -24,7 +24,7 @@ public:
      - "%{indep-libdir}/systemd/boot/efi/systemd-boot%{efi-arch}.efi"
  
  sources:
@@ -200,10 +285,10 @@ index 5f04ae969..c23ef41b8 100644
 +- kind: generated
 +  path: VENDOR.crt
 diff --git a/elements/gnomeos/signed-boot-common.bst b/elements/gnomeos/signed-boot-common.bst
-index 11a32fece..54b7113eb 100644
+index 75294ee1..044c5880 100644
 --- a/elements/gnomeos/signed-boot-common.bst
 +++ b/elements/gnomeos/signed-boot-common.bst
-@@ -70,7 +70,7 @@ config:
+@@ -68,7 +68,7 @@ config:
      esac
  
  sources:
@@ -216,10 +301,10 @@ index 11a32fece..54b7113eb 100644
 +- kind: generated
 +  path: DB.crt
 diff --git a/elements/gnomeos/signed-boot.bst b/elements/gnomeos/signed-boot.bst
-index c7f016498..c2f11dc35 100644
+index 039a681e..3f17465b 100644
 --- a/elements/gnomeos/signed-boot.bst
 +++ b/elements/gnomeos/signed-boot.bst
-@@ -113,15 +113,15 @@ config:
+@@ -142,15 +142,15 @@ config:
        "${MICROCODE[@]}" "${DEVICETREES[@]}"
  
  sources:
@@ -247,12 +332,12 @@ index c7f016498..c2f11dc35 100644
 +  path: fstab-tpm2-pcr-public.pem
 +- kind: generated
 +  path: fstab-tpm2-pcr-private.pem
-diff --git a/elements/gnomeos/snapd/layer.bst b/elements/gnomeos/snapd/layer.bst
-index b8f84071c..8cbf91d16 100644
---- a/elements/gnomeos/snapd/layer.bst
-+++ b/elements/gnomeos/snapd/layer.bst
-@@ -15,10 +15,10 @@ build-depends:
-     location: '/sysroot-snapd'
+diff --git a/elements/gnomeos/snapd/image.bst b/elements/gnomeos/snapd/image.bst
+index e61d26d2..ffaf39b7 100644
+--- a/elements/gnomeos/snapd/image.bst
++++ b/elements/gnomeos/snapd/image.bst
+@@ -12,10 +12,10 @@ build-depends:
+     location: '/sysroot'
  
  sources:
 -- kind: local
@@ -265,14 +350,14 @@ index b8f84071c..8cbf91d16 100644
 +  path: SYSEXT.crt
  
  variables:
-   sysroot-seed: df2427db-01ec-4c99-96b1-be3edb3cd9f6
+   repart-seed: 42a68ae3-36dd-4549-a0e6-47404842b63e
 diff --git a/project.conf b/project.conf
-index 4c05d39a9..06777ea3f 100644
+index 746ed942..6142e701 100644
 --- a/project.conf
 +++ b/project.conf
-@@ -65,6 +65,17 @@ options:
-     - nightly
-     - stable
+@@ -89,6 +89,17 @@ options:
+       whether to use experimental RECC features to improve performance with remote execution
+     default: false
  
 +  key_mode:
 +    type: enum
@@ -288,7 +373,7 @@ index 4c05d39a9..06777ea3f 100644
  # Some overrides to the default sandbox execution environment
  #
  environment:
-@@ -137,6 +148,22 @@ sources:
+@@ -165,6 +176,22 @@ sources:
          https://github.com/: "github:"
          https://gitlab.gnome.org/GNOME/: "gnome:"
          https://codeberg.org/: "codeberg:"
@@ -308,13 +393,13 @@ index 4c05d39a9..06777ea3f 100644
 +      - key_mode == 'custom':
 +          name: custom
 +          args: []
- 
- split-rules:
-   devel:
-@@ -231,3 +258,8 @@ plugins:
+   pypi:
+     config:
+       url: "pypi:"
+@@ -264,3 +291,8 @@ plugins:
+   path: plugins
    elements:
    - collect_initial_scripts
-   - cargo
 +
 +- origin: local
 +  path: source-plugins
@@ -322,7 +407,7 @@ index 4c05d39a9..06777ea3f 100644
 +  - generated
 diff --git a/source-plugins/generated.py b/source-plugins/generated.py
 new file mode 100644
-index 000000000..cd3d4dcb6
+index 00000000..cd3d4dcb
 --- /dev/null
 +++ b/source-plugins/generated.py
 @@ -0,0 +1,102 @@
