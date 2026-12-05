@@ -1,6 +1,10 @@
 kind: manual
 description: Install XFCE dconf default settings.
 
+# runtime-minimal has no shell on freedesktop-sdk 26.08; see core/sandbox-tools.bst.
+build-depends:
+  - core/sandbox-tools.bst
+
 depends:
   - freedesktop-sdk.bst:public-stacks/runtime-minimal.bst
 
