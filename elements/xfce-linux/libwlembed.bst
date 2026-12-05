@@ -25,7 +25,7 @@ sources:
 - kind: git_repo
   url: xfce:kelnos/libwlembed.git
   track: main
-  ref: f39b03275703b88c5ab100e71f5bb3fbc1794090
+  ref: e84e9de6103495e924caa7176a095e2d94800af6
 # git_repo does not fetch submodules; meson falls back to this copy when
 # no wlr-protocols.pc is installed.
 - kind: git_module
