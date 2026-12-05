@@ -1,10 +1,10 @@
-PRETTY_NAME="Brussels (TunaOS)"
+PRETTY_NAME="Brussels"
 NAME="Brussels"
 VERSION="0.1.0"
 VERSION_ID="0"
 IMAGE_VERSION="0"
 ID=brussels
-ID_LIKE=fedora
+ID_LIKE=org.gnome.os
 HOME_URL="https://github.com/tuna-os/brussels"
 BUG_REPORT_URL="https://github.com/tuna-os/brussels/issues"
 DEFAULT_HOSTNAME="brussels"

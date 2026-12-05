@@ -28,8 +28,12 @@ config:
     # Replace the element so the OCI image has XFCE instead of GNOME apps
     core/meta-gnome-core-apps.bst: core/meta-xfce-core-apps.bst
 
-    # TODO: os-release is handled by gnome-build-meta; skip custom override for now
-    # oci/integration/os-release.bst: oci/os-release.bst
+    # The OCI image's os-release says "GNOME OS 50 (Container Image)", ID=org.gnome.os
+    # and hostname org.gnome.os: the tunaOS installer window and the installed
+    # system's hostname show it (tunaOS run 46211400923, usb-2-native-07.png).
+    # Brussels' own file replaces the OCI one. Not built yet: the override was
+    # commented out in f67dcfb for a build failure that is not recorded.
+    oci/integration/os-release.bst: oci/os-release.bst
 
     plugins/buildstream-plugins.bst: plugins/buildstream-plugins.bst
     plugins/buildstream-plugins-community.bst: plugins/buildstream-plugins-community.bst
