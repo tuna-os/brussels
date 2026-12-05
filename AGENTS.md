@@ -66,9 +66,11 @@ Heavy builds should run in CI, not on a laptop.
 - `Justfile` is the single just entry point; ISO recipes live in
   `iso.justfile` via `import`. Never create a second root justfile —
   just ≥1.30 hard-errors on ambiguity and all CI dies.
-- The installer frontend is `org.tunaos.InstallerXfce` from the tuna-os OCI
-  flatpak remote (`https://tunaos.org/flatpak/tuna-os.flatpakrepo`), baked
-  into the ISO only — never into the OS image. Keep
+- The installer frontend is `org.tunaos.InstallerXfce`, built into the ISO
+  only (never into the OS image) from the digest-pinned OCI bundle
+  `ghcr.io/tuna-os/bootc-installer:xfce-x86_64` (Containerfile stage
+  `installer-flatpak`). Never install it from a Flatpak remote: the tuna-os
+  remote is not used. Bump `INSTALLER_OCI_DIGEST` on purpose. Keep
   `install-flatpaks.sh` and `configure-live.sh` referring to the *same* app ID.
 - Plymouth: the gnomeos parent already ships plymouth + GNOME watermark;
   `elements/xfce-linux/plymouth-theme.bst` shadows it (XFCE logo) and must
