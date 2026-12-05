@@ -188,9 +188,12 @@ file in tuna-os/tunaos shows the format.
   `:stable-YYYYMMDD` tags. The stable ISO embeds the `:stable` payload. The
   build-iso.yml workflow changes `payload_ref` for each channel.
 - **ISO upload.** Only a manual dispatch of `build-iso.yml` with
-  `skip_upload=false` signs the ISO and uploads it to R2: `xfce-linux/` from
-  main, `xfce-linux/stable/` from stable. The default is `skip_upload=true`.
-  Push and chained runs never upload
+  `skip_upload=false` on `main` signs the ISO and uploads it to R2, under
+  `xfce-linux/` ([#363](https://github.com/tuna-os/brussels/pull/363)). A
+  dispatch on a different branch, also `stable`, builds the ISO, but it does
+  not sign or upload it. Thus at this time, no workflow uploads to
+  `xfce-linux/stable/`. The default is `skip_upload=true`. Push and chained
+  runs never upload
   ([#316](https://github.com/tuna-os/brussels/pull/316)).
 - Update PRs from source trackers or Renovate target only main. Stable moves
   only through promotion.

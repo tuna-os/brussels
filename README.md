@@ -74,9 +74,14 @@ sudo bootc switch ghcr.io/tuna-os/brussels:stable
 The stable live ISO and checksum go under
 `https://pub-<configured-r2-domain>/xfce-linux/stable/`. Their names are
 `xfce-linux-live-latest.iso` and `xfce-linux-live-latest.iso-CHECKSUM`.
-Only a manual dispatch of `build-iso.yml` on `stable` with
-`skip_upload=false` uploads them. The scheduled builds do not. The promotion
-workflow verifies both objects before it marks the release as ready.
+The promotion workflow verifies both objects before it marks the release as
+ready.
+
+At this time, no workflow uploads them. `build-iso.yml` signs and
+uploads an ISO only from a manual dispatch on `main` with `skip_upload=false`
+([#363](https://github.com/tuna-os/brussels/pull/363)). A dispatch on `stable`
+builds the ISO, but it does not sign or upload it. The scheduled builds do not
+upload.
 
 ## Verifying Signatures
 
@@ -88,9 +93,9 @@ cosign verify ghcr.io/tuna-os/brussels:latest \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-The identity ends in `@refs/heads/main` on purpose. Nightly and stable ISOs are
-both signed by the workflow file on `main`. A signature from the same workflow
-on another branch does not pass this check.
+The identity ends in `@refs/heads/main` on purpose. The workflow files on
+`main` sign the nightly image and the live ISO. A signature from the same
+workflow on another branch does not pass this check.
 
 Images from before this change have no signature, and the command fails for
 them. See [`docs/signing.md`](docs/signing.md) for `:stable`, the variants,
