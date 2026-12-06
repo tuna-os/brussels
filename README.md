@@ -71,12 +71,12 @@ podman pull ghcr.io/tuna-os/brussels:stable
 sudo bootc switch ghcr.io/tuna-os/brussels:stable
 ```
 
-The stable live ISO and checksum go under
-`https://pub-<configured-r2-domain>/xfce-linux/stable/`. Their names are
-`xfce-linux-live-latest.iso` and `xfce-linux-live-latest.iso-CHECKSUM`.
-Only a manual dispatch of `build-iso.yml` on `stable` with
-`skip_upload=false` uploads them. The scheduled builds do not. The promotion
-workflow verifies both objects before it marks the release as ready.
+Nothing goes to R2. `build-iso.yml` builds and boot-checks the live ISO and
+keeps it, with its checksum, as a GitHub Actions artifact. A manual dispatch
+on `main` with `sign=true` also signs it. User media is moving to ghcr.io the
+TunaOS way ([tunaOS ADR 0018](https://github.com/tuna-os/tunaOS/blob/main/docs/adr/0018-image-installer-suite-and-fisherman-retirement.md)):
+the signed installer image `ghcr.io/tuna-os/brussels-installer`, which the
+browser builder and Escape Hatch fetch and write.
 
 ## Verifying Signatures
 

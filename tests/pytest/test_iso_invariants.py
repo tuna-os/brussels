@@ -265,10 +265,10 @@ def test_live_session_name_comes_from_the_payload_image():
     assert "exit 1" in block
 
 
-def test_iso_is_signed_and_uploaded_only_from_main():
-    """A manual run on a branch must not sign or replace the public ISO (#296)."""
+def test_iso_is_signed_only_from_main():
+    """A manual run on a branch must not sign the ISO (#296)."""
     workflow = (REPO / ".github/workflows/build-iso.yml").read_text()
-    for name in ("Install cosign", "Sign ISO (cosign keyless)", "Upload ISO to Cloudflare R2"):
+    for name in ("Install cosign", "Sign ISO (cosign keyless)"):
         step = workflow.split(f"- name: {name}\n", 1)[1].split("- name:", 1)[0]
         condition = re.search(r"^\s+if: (.*)$", step, re.M)
         assert condition, f"{name} has no condition"
@@ -276,3 +276,11 @@ def test_iso_is_signed_and_uploaded_only_from_main():
         assert "||" not in condition.group(1), name
     signing = workflow.split("cosign verify-blob", 1)[1].split("- name:", 1)[0]
     assert "build-iso\\.yml@refs/heads/main$" in signing
+
+
+def test_iso_workflows_never_use_r2():
+    """No R2 anywhere: ISOs stay in GitHub Actions; user media comes from ghcr.io."""
+    for name in ("build-iso.yml", "promote-stable.yml"):
+        workflow = (REPO / ".github/workflows" / name).read_text()
+        for word in ("rclone", "R2_", "Cloudflare"):
+            assert word not in workflow, f"{name}: {word}"

@@ -68,7 +68,7 @@ updates. A system that still tracks it must run `bootc switch` one time.
 | Element paths `elements/xfce-linux/`, `oci/xfce-linux.bst` | same | kept |
 | CAS cache artifacts `cache-xfce-linux-*` | same | kept |
 | ISO directory `xfce-linux/`, `just … xfce-linux` | same | kept |
-| ISO file names `xfce-linux-live-*.iso`, R2 path `xfce-linux/` | same | kept; download pages link to them |
+| ISO file names `xfce-linux-live-*.iso` | same | kept; the ISO is an Actions artifact, not uploaded to R2 |
 | ISO volume label `XFCE_LINUX_LIVE`, serial markers `XFCE_LINUX_*` | same | kept; the boot gates and the Ventoy module read them |
 
 The BuildStream names stay because a change to `name:` in `project.conf`
