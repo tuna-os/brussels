@@ -48,8 +48,18 @@ jobs:
           # Deleted elements must be excluded: passing a deleted .bst path
           # as a build target fails element loading (e.g. retiring
           # xfce-binaries.bst in #167).
-          CHANGED=$(git diff --name-only --diff-filter=ACMR "origin/${GITHUB_BASE_REF}...HEAD" -- 'elements/**/*.bst' \
-                    | sed 's|^elements/||' | tr '\n' ' ')
+          # Junction elements are left out: BuildStream cannot build them
+          # ("Cannot build junction elements"). The elements that use a
+          # changed junction still build when they change too.
+          CHANGED=""
+          while IFS= read -r path; do
+            [ -n "$path" ] || continue
+            if grep -q '^kind: junction' "$path"; then
+              echo "Skipping junction ${path#elements/}"
+              continue
+            fi
+            CHANGED="${CHANGED}${path#elements/} "
+          done < <(git diff --name-only --diff-filter=ACMR "origin/${GITHUB_BASE_REF}...HEAD" -- 'elements/**/*.bst')
           echo "elements=${CHANGED}" >> "$GITHUB_OUTPUT"
           echo "Changed: ${CHANGED:-<none — project.conf/include change, building nothing here>}"
 
