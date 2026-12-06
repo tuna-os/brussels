@@ -73,10 +73,10 @@ sudo bootc switch ghcr.io/tuna-os/brussels:stable
 
 Nothing goes to R2. `build-iso.yml` builds and boot-checks the live ISO and
 keeps it, with its checksum, as a GitHub Actions artifact. A manual dispatch
-on `main` with `sign=true` also signs it. User media is moving to ghcr.io the
-TunaOS way ([tunaOS ADR 0018](https://github.com/tuna-os/tunaOS/blob/main/docs/adr/0018-image-installer-suite-and-fisherman-retirement.md)):
-the signed installer image `ghcr.io/tuna-os/brussels-installer`, which the
-browser builder and Escape Hatch fetch and write.
+on `main` with `sign=true` also signs it. User media moves to ghcr.io the
+TunaOS way ([tunaOS ADR 0018](https://github.com/tuna-os/tunaOS/blob/main/docs/adr/0018-image-installer-suite-and-fisherman-retirement.md)).
+It is the signed installer image `ghcr.io/tuna-os/brussels-installer`. The
+browser builder and Escape Hatch fetch and write it.
 
 ## Verifying Signatures
 
