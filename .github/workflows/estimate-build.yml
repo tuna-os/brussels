@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   estimate:
-    uses: tuna-os/bst-ci/.github/workflows/estimate-build.yml@44150343979f0d6180bf8473bc7d33a02d5df540  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
+    uses: tuna-os/bst-ci/.github/workflows/estimate-build.yml@466f924bc46fdfe168b6dd0b14dddb08962f5427  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
     permissions:
       contents: read
       actions: read
@@ -44,5 +44,6 @@ jobs:
         gnome-build-meta.bst:sdk/glycin.bst
         freedesktop-sdk.bst:components/gdb.bst
         gnome-build-meta.bst:core-deps/libvirt.bst
+      plan_from_remotes: true
       history_workflow: build-multirunner.yml
       overhead_minutes: '280'

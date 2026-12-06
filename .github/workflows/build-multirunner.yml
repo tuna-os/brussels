@@ -116,7 +116,7 @@ jobs:
   multirunner:
     needs: gate
     if: needs.gate.outputs.skip != 'true'
-    uses: tuna-os/bst-ci/.github/workflows/multirunner-build.yml@a3face86dff4d4c82260b5bc59b4fa8fb8cfdd1d  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
+    uses: tuna-os/bst-ci/.github/workflows/multirunner-build.yml@466f924bc46fdfe168b6dd0b14dddb08962f5427  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
     permissions:
       contents: read
       packages: write
@@ -192,6 +192,19 @@ jobs:
       # error still fails the chunk, and build_final still has to build the
       # target to completion before anything is published.
       soft_chunk_budget: true
+      # Leave core's CAS objects out of each chunk archive. build_final
+      # restores core first, then the chunks, so the cache is the same, but
+      # it no longer downloads core again inside every chunk tarball. On
+      # tuna-os/ohio run 47541377923, that re-download was 46 of the final
+      # job's 79 minutes (tuna-os/bst-ci#135, tuna-os/bst-ci#152).
+      delta_chunk_archives: true
+      # Plan only the elements that no remote cache in buildstream-ci.conf
+      # has, and give each one a single owner: core builds only what two
+      # chunks share, and every other element goes to the one chunk that
+      # needs it (tuna-os/bst-ci#154, tuna-os/bst-ci#155). On tuna-os/ohio
+      # this cut a green build from 142 min to 67 min (run 47627285247).
+      plan_from_remotes: true
+      plan_strategy: single_owner
 
   # ── Phase 4: Final assembly + push ──────────────────────────────────
   build_final:

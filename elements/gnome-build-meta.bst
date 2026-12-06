@@ -18,6 +18,10 @@ config:
     (?):
     - arch == 'x86_64' and x86_64_v3:
         x86_64_v3: true
+  # Use this project's pagure_releases alias, so its libosinfo mirror
+  # (sourcemirrors/pagure_gitlab.py) also serves gnome-build-meta's elements.
+  aliases:
+    pagure_releases: pagure_releases
 
   overrides:
     # This along with the patches is required and has to match what gnome-build-meta is using
