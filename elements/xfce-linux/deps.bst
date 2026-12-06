@@ -19,6 +19,8 @@ depends:
 
   # ── XFCE Session Configuration & Branding ──────────────
   - xfce-linux/session-config.bst
+  # TunaOS fastfetch branding (/etc/xdg/fastfetch/config.jsonc + lettermark)
+  - xfce-linux/fastfetch-branding.bst
   # XFCE-logo Plymouth splash (shadows the parent layer's GNOME watermark)
   - xfce-linux/plymouth-theme.bst
 
@@ -36,6 +38,7 @@ depends:
   - freedesktop-sdk.bst:components/containers-common.bst
 
   # ── System tools ───────────────────────────────────────
+  - xfce-linux/fastfetch.bst
   - freedesktop-sdk.bst:components/bpf.bst
   - freedesktop-sdk.bst:components/vmlinuxh.bst
   - gnome-build-meta.bst:gnomeos-deps/just.bst
