@@ -284,3 +284,16 @@ def test_iso_workflows_never_use_r2():
         workflow = (REPO / ".github/workflows" / name).read_text()
         for word in ("rclone", "R2_", "Cloudflare"):
             assert word not in workflow, f"{name}: {word}"
+
+
+def test_source_tracker_keeps_no_token_in_the_checkout():
+    """track-bst-sources.yml runs `just bst source track`, which mounts the
+    checkout into the privileged bst2 container. A token that
+    actions/checkout stores in .git/config is readable there, so the
+    checkout stores none and the push step authenticates by itself."""
+    workflow = (REPO / ".github" / "workflows" / "track-bst-sources.yml").read_text()
+    checkout = workflow[workflow.index("- name: Checkout"):workflow.index("- name: Setup Just")]
+    assert "persist-credentials: false" in checkout
+    assert "token:" not in checkout
+    track = workflow.index("just bst source track")
+    assert workflow.index("gh auth setup-git") > track
