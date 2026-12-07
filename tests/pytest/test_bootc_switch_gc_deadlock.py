@@ -26,7 +26,7 @@ FIXED = (1, 16, 8)
 def test_the_junction_takes_bootc_from_this_project():
     overrides = yaml.safe_load(JUNCTION.read_text())["config"]["overrides"]
     target = overrides.get("gnomeos-deps/bootc.bst")
-    assert target, "gnome-build-meta's bootc (1.16.7 at 50.4) is in the image"
+    assert target, "gnome-build-meta's bootc is in the image"
     assert (REPO / "elements" / target).is_file()
 
 

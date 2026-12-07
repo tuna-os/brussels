@@ -12,8 +12,10 @@ sources:
 - kind: local
   path: files/branding-fastfetch
 
+# runtime-minimal provides no `sh` (PR build of 373), so the
+# install commands need the shell and coreutils of buildsystem-make.
 build-depends:
-- freedesktop-sdk.bst:public-stacks/runtime-minimal.bst
+- freedesktop-sdk.bst:public-stacks/buildsystem-make.bst
 
 depends:
 - freedesktop-sdk.bst:public-stacks/runtime-minimal.bst

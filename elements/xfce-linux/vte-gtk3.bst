@@ -2,7 +2,7 @@ kind: meson
 description: |
   GTK3 build of VTE (vte-2.91) for xfce4-terminal (tuna-os/xfce-linux#158).
 
-  gnome-build-meta's core-deps/vte.bst on gnome-50 builds only the GTK4
+  gnome-build-meta's core-deps/vte.bst on gnome-51 builds only the GTK4
   widget (-Dgtk3=false), so nothing in either junction provides vte-2.91.
   This element builds the same release with -Dgtk3=true -Dgtk4=false and
   ships only the GTK3 library, headers and pkg-config file. The parts both

@@ -39,9 +39,9 @@ depends:
 
   # ── System tools ───────────────────────────────────────
   - xfce-linux/fastfetch.bst
-  - freedesktop-sdk.bst:components/bpf.bst
+  - freedesktop-sdk.bst:components/bpf-maybe.bst
   - freedesktop-sdk.bst:components/vmlinuxh.bst
-  - gnome-build-meta.bst:gnomeos-deps/just.bst
-  - gnome-build-meta.bst:gnomeos-deps/wl-clipboard.bst
+  - gnome-build-meta.bst:freedesktop-sdk-extra.bst:components/just.bst
+  - gnome-build-meta.bst:freedesktop-sdk-extra.bst:components/wl-clipboard.bst
   - freedesktop-sdk.bst:components/libseat.bst
-  - freedesktop-sdk.bst:components/libdisplay-info.bst
+  - gnome-build-meta.bst:core-deps/libdisplay-info.bst

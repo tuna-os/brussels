@@ -1,0 +1,49 @@
+name: Estimate build time
+
+# Comments on a pull request with the elements no cache has and how long
+# building them takes (tuna-os/bst-ci#142). Nothing is built. The overhead
+# is run 47503062720: a full multirunner run that built 12 small elements
+# took 283 minutes.
+
+on:
+  pull_request:
+    paths:
+      - 'elements/**'
+      - 'patches/**'
+      - 'include/**'
+      - 'files/**'
+      - 'project.conf'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: estimate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  estimate:
+    uses: tuna-os/bst-ci/.github/workflows/estimate-build.yml@ef19ece528e65fb547144b1832718444a68b3b74  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    with:
+      image_name: xfce-linux
+      bst_target: oci/xfce-linux.bst
+      num_chunks: '10'
+      core_split: '200'
+      extra_core_targets: >-
+        gnome-build-meta.bst:sdk/webkit2gtk-4.1.bst
+        gnome-build-meta.bst:sdk/webkitgtk-6.0.bst
+        freedesktop-sdk.bst:components/llvm.bst
+        freedesktop-sdk.bst:components/rust.bst
+        freedesktop-sdk.bst:extensions/mesa/llvm.bst
+        gnome-build-meta.bst:sdk/mozjs.bst
+        freedesktop-sdk.bst:components/cargo-c.bst
+        gnome-build-meta.bst:sdk/glycin.bst
+        freedesktop-sdk.bst:components/gdb.bst
+        gnome-build-meta.bst:core-deps/libvirt.bst
+      plan_from_remotes: true
+      history_workflow: build-multirunner.yml
+      overhead_minutes: '280'
