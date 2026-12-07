@@ -97,6 +97,17 @@ def test_xfce_alias_in_aliases_yml():
     assert urlparse(data["aliases"]["xfce"]).hostname == "gitlab.xfce.org"
 
 
+def test_aliases_use_https():
+    """`bst source track` takes the newest tag from the server's answer and
+    nothing checks it, so an alias with no TLS lets a party on the network
+    path name the commit that the daily tracker proposes (#389)."""
+    data = yaml.safe_load((REPO / "include" / "aliases.yml").read_text())
+    insecure = {
+        name: url for name, url in data["aliases"].items() if urlparse(url).scheme != "https"
+    }
+    assert not insecure, f"aliases with no transport security: {insecure}"
+
+
 def test_no_james_symlink_hack_in_stack():
     """xfce-linux-stack.bst must not contain the /var/home/james symlink hack."""
     stack_path = REPO / "elements" / "oci" / "layers" / "xfce-linux-stack.bst"
