@@ -34,6 +34,11 @@ When Dakota moves a ref or changes a patch, make the same change here.
 Brussels adds only `patches/gnome-build-meta/0100-*.patch` (GNOME MR 4289)
 and the overrides that its comments explain.
 
+A cache server is trust: BuildStream checks no signature on what it serves,
+and the result goes into the signed image. When you add a server to
+`buildstream-ci.conf` or `project.conf`, add it to "Remote Build Caches" in
+`SECURITY.md`; `tests/pytest/test_remote_cache_trust.py` fails otherwise.
+
 ## Reference repos are authoritative
 
 Never invent workarounds for build issues. For infrastructure, bootc,
