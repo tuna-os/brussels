@@ -1,5 +1,11 @@
 name: Build and Publish Brussels Live ISO
 
+# No R2: nothing here uploads the ISO outside GitHub. Every run builds and
+# boot-checks the ISO and keeps it as an Actions artifact. User media moves to
+# ghcr.io the TunaOS way (tunaOS ADR 0018): the signed installer image that
+# image-installer.yml publishes to ghcr.io/tuna-os/brussels-installer, which
+# the browser builder (iso.tunaos.org) and Escape Hatch fetch and write.
+
 on:
   push:
     branches: [main]
@@ -15,10 +21,10 @@ on:
     branches: [main, stable]
   workflow_dispatch:
     inputs:
-      skip_upload:
-        description: 'Build ISO but skip uploading to R2 (dry run)'
+      sign:
+        description: 'Sign the ISO with cosign keyless (main only); nothing is uploaded outside GitHub Actions'
         required: false
-        default: true
+        default: false
         type: boolean
 
 concurrency:
@@ -65,11 +71,9 @@ jobs:
           if [ "$BRANCH" = "stable" ]; then
             echo "name=stable" >> "$GITHUB_OUTPUT"
             echo "payload_tag=stable" >> "$GITHUB_OUTPUT"
-            echo "r2_prefix=xfce-linux/stable" >> "$GITHUB_OUTPUT"
           else
             echo "name=nightly" >> "$GITHUB_OUTPUT"
             echo "payload_tag=latest" >> "$GITHUB_OUTPUT"
-            echo "r2_prefix=xfce-linux" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Point ISO payload at channel image
@@ -94,7 +98,7 @@ jobs:
         run: sudo ln -sf "$(command -v just)" /usr/local/bin/just
 
       - name: Install dependencies
-        run: sudo apt-get update -qq && sudo apt-get install -y podman buildah rclone mtools xorriso skopeo
+        run: sudo apt-get update -qq && sudo apt-get install -y podman buildah mtools xorriso skopeo
 
       - name: Log in to GHCR
         run: echo "${GITHUB_TOKEN}" | sudo podman login ghcr.io -u ${GITHUB_ACTOR} --password-stdin
@@ -132,12 +136,12 @@ jobs:
           STEPS_ISO_OUTPUTS_DATED: ${{ steps.iso.outputs.dated }}
 
       - name: Install cosign
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_upload == false && github.ref == 'refs/heads/main' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign && github.ref == 'refs/heads/main' }}
         uses: sigstore/cosign-installer@v4.1.4
 
       - name: Sign ISO (cosign keyless)
         id: sign
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_upload == false && github.ref == 'refs/heads/main' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.sign && github.ref == 'refs/heads/main' }}
         run: |
           ISO="${STEPS_ISO_OUTPUTS_PATH}"
           # cosign 3 defaults to bundles; retain detached outputs for ISO consumers.
@@ -147,7 +151,7 @@ jobs:
             "$ISO"
           test -s "${ISO}.sig"
           test -s "${ISO}.cert"
-          # Verify with the documented consumer command before any upload.
+          # Verify with the documented consumer command.
           cosign verify-blob "$ISO" \
             --certificate "${ISO}.cert" \
             --signature "${ISO}.sig" \
@@ -157,44 +161,6 @@ jobs:
           echo "cert_path=${ISO}.cert" >> "$GITHUB_OUTPUT"
         env:
           STEPS_ISO_OUTPUTS_PATH: ${{ steps.iso.outputs.path }}
-
-      - name: Upload ISO to Cloudflare R2
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_upload == false && github.ref == 'refs/heads/main' }}
-        env:
-          RCLONE_CONFIG_R2_TYPE: s3
-          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
-          RCLONE_CONFIG_R2_REGION: auto
-          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          RCLONE_CONFIG_R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
-          STEPS_ISO_OUTPUTS_PATH: ${{ steps.iso.outputs.path }}
-          STEPS_ISO_OUTPUTS_DATED: ${{ steps.iso.outputs.dated }}
-          STEPS_CHANNEL_OUTPUTS_R2_PREFIX: ${{ steps.channel.outputs.r2_prefix }}
-          STEPS_CHECKSUM_OUTPUTS_PATH: ${{ steps.checksum.outputs.path }}
-          STEPS_CHECKSUM_OUTPUTS_NAME: ${{ steps.checksum.outputs.name }}
-          STEPS_SIGN_OUTPUTS_SIG_PATH: ${{ steps.sign.outputs.sig_path }}
-          STEPS_SIGN_OUTPUTS_CERT_PATH: ${{ steps.sign.outputs.cert_path }}
-        run: |
-          ISO="${STEPS_ISO_OUTPUTS_PATH}"
-          DATED="${STEPS_ISO_OUTPUTS_DATED}"
-          rclone copyto --log-level INFO --checksum --s3-no-check-bucket "$ISO" "R2:${R2_BUCKET}/${STEPS_CHANNEL_OUTPUTS_R2_PREFIX}/${DATED}"
-          rclone copyto --log-level INFO --s3-no-check-bucket "$ISO" "R2:${R2_BUCKET}/${STEPS_CHANNEL_OUTPUTS_R2_PREFIX}/xfce-linux-live-latest.iso"
-          rclone copyto --log-level INFO --s3-no-check-bucket \
-            "${STEPS_CHECKSUM_OUTPUTS_PATH}" "R2:${R2_BUCKET}/${STEPS_CHANNEL_OUTPUTS_R2_PREFIX}/${STEPS_CHECKSUM_OUTPUTS_NAME}"
-          rclone copyto --log-level INFO --s3-no-check-bucket \
-            "${STEPS_SIGN_OUTPUTS_SIG_PATH}" "R2:${R2_BUCKET}/${STEPS_CHANNEL_OUTPUTS_R2_PREFIX}/${DATED}.sig"
-          rclone copyto --log-level INFO --s3-no-check-bucket \
-            "${STEPS_SIGN_OUTPUTS_CERT_PATH}" "R2:${R2_BUCKET}/${STEPS_CHANNEL_OUTPUTS_R2_PREFIX}/${DATED}.cert"
-          # Same bytes as the dated ISO, so the same signature verifies it —
-          # publish under the "latest" name too so consumers of the stable
-          # download URL (validate-iso-kanpur.yml included) have something
-          # to verify against without needing to know today's dated filename.
-          rclone copyto --log-level INFO --s3-no-check-bucket \
-            "${STEPS_SIGN_OUTPUTS_SIG_PATH}" "R2:${R2_BUCKET}/${STEPS_CHANNEL_OUTPUTS_R2_PREFIX}/xfce-linux-live-latest.iso.sig"
-          rclone copyto --log-level INFO --s3-no-check-bucket \
-            "${STEPS_SIGN_OUTPUTS_CERT_PATH}" "R2:${R2_BUCKET}/${STEPS_CHANNEL_OUTPUTS_R2_PREFIX}/xfce-linux-live-latest.iso.cert"
-        continue-on-error: true
 
       - name: Boot verification (UEFI + serial)
         timeout-minutes: 10
@@ -248,6 +214,17 @@ jobs:
           path: ${{ steps.iso.outputs.path }}
           if-no-files-found: error
           retention-days: 7
+
+      - name: Upload signature as artifact
+        if: ${{ steps.sign.outcome == 'success' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: signature-${{ steps.iso.outputs.dated }}
+          path: |
+            ${{ steps.sign.outputs.sig_path }}
+            ${{ steps.sign.outputs.cert_path }}
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload checksum as artifact
         uses: actions/upload-artifact@v7.0.2

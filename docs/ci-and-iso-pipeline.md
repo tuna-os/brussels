@@ -22,8 +22,8 @@ default. The ISO workflows below stay the release path
 elements/**  ──►  Build Brussels (Multi-Runner)  ──►  ghcr.io/tuna-os/brussels:latest
                         │ (workflow_run)
                         ▼
-              Build and Publish Brussels Live ISO  ──►  R2: xfce-linux/xfce-linux-live-*.iso
-                        │                              (manual dispatch only, see below)
+              Build and Publish Brussels Live ISO  ──►  Actions artifact (no R2)
+                        │
                         │
                         ▼ (boot gate: XFCE_LINUX_LIVE_READY on serial + screenshot)
               LUKS Install End-to-End Test (PR round-robin / weekly / dispatch)
@@ -187,11 +187,10 @@ file in tuna-os/tunaos shows the format.
   `stable` and starts the stable build. The build creates the `:stable` and
   `:stable-YYYYMMDD` tags. The stable ISO embeds the `:stable` payload. The
   build-iso.yml workflow changes `payload_ref` for each channel.
-- **ISO upload.** Only a manual dispatch of `build-iso.yml` with
-  `skip_upload=false` signs the ISO and uploads it to R2: `xfce-linux/` from
-  main, `xfce-linux/stable/` from stable. The default is `skip_upload=true`.
-  Push and chained runs never upload
-  ([#316](https://github.com/tuna-os/brussels/pull/316)).
+- **No R2.** `build-iso.yml` uploads nothing outside GitHub. Every run keeps
+  the ISO and checksum as Actions artifacts. A manual dispatch on main with
+  `sign=true` also signs it and keeps the signature as an artifact. User
+  media moves to the signed installer image on ghcr.io (tunaOS ADR 0018).
 - Update PRs from source trackers or Renovate target only main. Stable moves
   only through promotion.
 
