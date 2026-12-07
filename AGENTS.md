@@ -30,7 +30,8 @@ The two junctions (`elements/freedesktop-sdk.bst`, `elements/gnome-build-meta.bs
 use the refs, options and patch queues of projectbluefin/dakota. Junction
 elements then have Dakota's cache keys and come from
 cache.projectbluefin.io instead of a local build (tuna-os/bst-ci#142).
-When Dakota moves a ref or changes a patch, make the same change here.
+`follow-dakota.yml` makes the same change here when Dakota moves a ref or
+changes a patch: it opens a PR on `auto/follow-dakota` each day.
 Brussels adds only `patches/gnome-build-meta/0100-*.patch` (GNOME MR 4289)
 and the overrides that its comments explain.
 
@@ -72,9 +73,11 @@ Heavy builds should run in CI, not on a laptop.
 - Plymouth: the gnomeos parent already ships plymouth + GNOME watermark;
   `elements/xfce-linux/plymouth-theme.bst` shadows it (XFCE logo) and must
   keep its `runtime-depends` on the GNOME theme to win the staging order.
-- Renovate handles Actions/containers; `.bst` refs are bumped by
-  `track-bst-sources.yml` (`bst source track`). Junction bumps
-  (freedesktop-sdk, gnome-build-meta) are review-required.
+- Renovate handles Actions/containers; `track-bst-sources.yml`
+  (`bst source track`) bumps local `.bst` refs. Junction bumps
+  (freedesktop-sdk, gnome-build-meta) come from `follow-dakota.yml` and need
+  review. Do not dispatch the `junctions` group of `track-bst-sources.yml`:
+  it moves the junctions off Dakota's pins.
 - Committed binary trees and large generated filemaps (issues #16/#17/#158)
   were dropped from git in the repo-hygiene cleanup:
   `elements/xfce-linux/` now builds all XFCE desktop components directly

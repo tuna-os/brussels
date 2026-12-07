@@ -144,11 +144,19 @@ build miss the cache.
 - **Renovate** (`renovate.json`) — GitHub Actions, container tags. Automerge
   on green CI, majors included.
 - **`track-bst-sources.yml`** — Renovate can't parse `.bst`; this runs
-  `bst source track` daily. Local elements (`elements/xfce-linux`,
-  `elements/core`) go into one automergeable PR; the
-  `freedesktop-sdk.bst` + `gnome-build-meta.bst` junctions get a separate review-required PR (a
-  junction bump can rebuild the world). PRs made with the default
-  `GITHUB_TOKEN` don't trigger CI — set a `BOT_TOKEN` secret to fix that.
+  `bst source track`. The daily schedule tracks only the local elements
+  (`elements/xfce-linux`, `elements/core`) into one automergeable PR. Its
+  `junctions` group (also part of `all`) runs only on manual dispatch. Do not
+  run it: it tracks upstream and moves the junctions off Dakota's pins. PRs
+  made with the default `GITHUB_TOKEN` don't trigger CI. Set the
+  `BST_BOT_TOKEN` org secret or a `BOT_TOKEN` repo secret to fix that.
+- **`follow-dakota.yml`** — runs daily at 06:30 UTC. It follows the newest
+  green `testing` build of projectbluefin/dakota. It sets the
+  `freedesktop-sdk.bst` and `gnome-build-meta.bst` junctions, their patch
+  queues and the plugin junctions to that build. Junction elements then keep
+  Dakota's cache keys and come from cache.projectbluefin.io. It keeps the
+  Brussels gnome-build-meta patches (`0100` and up). It opens or updates one PR on `auto/follow-dakota`
+  without automerge, because a junction bump can rebuild the world.
 
 ## Troubleshooting log (symptom → root cause → fix)
 
@@ -213,10 +221,16 @@ The BuildStream graph gate runs `bst show --deps all` on the release target and
 resolves junctions. `Just Parse` is also a check. `pr-build-changed.yml`
 builds the elements that a PR changes against the core CAS from GHCR. It is
 not a required check, and it runs only when a PR changes a `.bst` element.
+`estimate-build.yml` builds nothing. When a PR changes `elements/`, `patches/`,
+`include/`, `files/` or `project.conf`, it comments with the elements that no
+cache has and the estimated time to build them.
 
 Post-merge: salvage-enabled nightly world build → ISO boot gate
 (ready-marker + screenshot artifact) → weekly LUKS install e2e
-(screenshots on the `ci-screenshots` branch + PR comments). A cloud
+(screenshots on the `ci-screenshots` branch + PR comments). After each
+multi-runner build, `run-report.yml` reports where the run spent its time.
+The report goes to the job summary, a run-metrics artifact and the PR of the
+branch, if one exists. A cloud
 routine ("tromso + brussels CI babysitter", every 3 h) diagnoses
 completed failures from logs and pushes fixes.
 
