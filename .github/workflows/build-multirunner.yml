@@ -137,8 +137,10 @@ jobs:
       #   mozjs             14 min x 2 chunks
       #   cargo-c           13 min x 4 chunks
       #   glycin            13 min x 2 chunks
-      #   samba             12 min x 2 chunks
       #   gdb               11 min x 2 chunks
+      #
+      # samba and qemu were dropped 2026-12-05 with the move to Dakota's
+      # gnome-build-meta 51.1-36, which no longer has either element.
       #
       # mesa's private LLVM is a second full LLVM build that no chunk got far
       # enough to reach; it is here so it is never paid ten times over.
@@ -172,9 +174,7 @@ jobs:
         gnome-build-meta.bst:sdk/mozjs.bst
         freedesktop-sdk.bst:components/cargo-c.bst
         gnome-build-meta.bst:sdk/glycin.bst
-        gnome-build-meta.bst:core-deps/samba.bst
         freedesktop-sdk.bst:components/gdb.bst
-        gnome-build-meta.bst:core-deps/qemu.bst
         gnome-build-meta.bst:core-deps/libvirt.bst
       # That spine is ~14 h of serial work at 2 cores, so core will exhaust its
       # budget for the first few runs. Its CAS is pushed regardless (the push
