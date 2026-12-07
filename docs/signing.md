@@ -38,6 +38,10 @@ tells the branches apart.
 It proves that `build-multirunner.yml` on that branch signed the digest. It
 does not prove that the installed system checked it.
 
+It does not prove that each file in the image came from its pinned source.
+The build takes parts from remote caches that tuna-os does not operate. See
+"Remote Build Caches" in [`SECURITY.md`](../SECURITY.md).
+
 The two branches do not give the same proof. No branch `stable` exists on
 2026-11-25, and no ruleset protects that name. A person with write access
 can create it and run a changed workflow there. The result has the `stable`
