@@ -69,12 +69,15 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Checkout  # zizmor: ignore[artipacked] a later step runs git push with these credentials
+      # No token stays in .git/config: `just bst` mounts this checkout into
+      # the bst2 container, which runs privileged and fetches from every
+      # upstream. The "Create PR" step gives git the token for its push only.
+      - name: Checkout
         if: steps.gate.outputs.run == 'true'
         uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
-          token: ${{ secrets.BST_BOT_TOKEN || secrets.BOT_TOKEN || secrets.GITHUB_TOKEN }}
+          persist-credentials: false
 
       - name: Setup Just
         if: steps.gate.outputs.run == 'true'
@@ -142,6 +145,8 @@ jobs:
           git checkout -B "$BRANCH"
           git add elements/
           git commit -m "$TITLE"
+          # git asks gh for the token in GH_TOKEN; nothing is written to disk.
+          gh auth setup-git
           git push --force-with-lease origin "$BRANCH"
 
           {
