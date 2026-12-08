@@ -191,7 +191,7 @@ boot-iso-serial target:
         -drive if=none,id=live-disk,file="${ISO}",media=cdrom,format=raw,readonly=on \
         -device virtio-scsi-pci,id=scsi \
         -device scsi-cd,drive=live-disk \
-        -net nic,model=virtio -net user,hostfwd=tcp::2222-:22 \
+        -net nic,model=virtio -net user,hostfwd=tcp:127.0.0.1:2222-:22 \
         -serial mon:stdio \
         -display none \
         -no-reboot
@@ -360,7 +360,7 @@ luks-boot-qemu-live target:
         -device virtio-blk-pci,drive=disk \
         -drive "if=none,id=scratch,file={{luks-scratch-disk}},format=raw,cache=unsafe" \
         -device virtio-blk-pci,drive=scratch \
-        -netdev "user,id=net0,hostfwd=tcp::{{luks-qemu-ssh-port}}-:22" \
+        -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:{{luks-qemu-ssh-port}}-:22" \
         -device virtio-net-pci,netdev=net0 \
         -monitor "unix:{{luks-qemu-monitor-live}},server,nowait" \
         -serial "file:{{luks-qemu-serial-live}}" \
