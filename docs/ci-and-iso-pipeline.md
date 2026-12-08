@@ -52,15 +52,21 @@ the CAS cache artifacts, not the published image. See
 Free GitHub runners can't hold the whole GNOME+XFCE build, so the workflow
 splits it:
 
-1. **plan** — The `scripts/ci-build-matrix.py` script from bst-ci runs
-   `bst show`. It splits uncached elements into a core set (first `CORE_SPLIT`)
-   and `NUM_CHUNKS` round-robin chunks. Each chunk has a composite cache key.
-   The job checks out the script from bst-ci at run time. This repository no
-   longer contains a copy.
+1. **plan** — The `scripts/ci-build-matrix.py` script from bst-ci plans the
+   build. The job checks out the script from bst-ci at run time. This
+   repository no longer contains a copy. With `plan_from_remotes`, the job
+   first runs `bst artifact show --deps all` with `buildstream-ci.conf`, and
+   plans only the elements that no remote cache has. With
+   `plan_strategy: single_owner`, core gets the elements that two or more
+   chunks need. Each other element goes to the one chunk that needs it. When
+   few elements are left, core can take all of them and no chunk runs. Each
+   chunk has a composite cache key.
 2. **build_core** — builds the bootstrap set, pushes the CAS as
    `ghcr.io/…/cache-xfce-linux-core:latest` (zstd tarball via oras).
 3. **build_deps** (matrix) — each chunk restores core + its own previous CAS,
-   builds, and pushes `cache-xfce-linux-<chunk>:{latest,<cache-key>}`. The job
+   builds, and pushes `cache-xfce-linux-<chunk>:{latest,<cache-key>}`. With
+   `delta_chunk_archives`, the pushed archive does not contain the objects
+   that the chunk restored from core. Restore core before a chunk. The job
    skips a chunk when GHCR already has its exact cache key.
 4. **build_final** — merges all chunk CAS tarballs, builds the final target,
    `just export` (squash + OCI labels + chunkify), `just lint`
