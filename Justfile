@@ -186,7 +186,7 @@ chunkify image_ref:
 
     cleanup() {
         $SUDO_CMD umount "$MERGED" 2>/dev/null || true
-        $SUDO_CMD rm -rf "$UPPER" "$WORK" "$MERGED"
+        $SUDO_CMD rm -rf "$UPPER" "$WORK" "$MERGED" "${OUTPUT_DIR:-}"
         $SUDO_CMD podman image umount "{{image_ref}}" 2>/dev/null || true
     }
     trap cleanup EXIT
@@ -200,22 +200,31 @@ chunkify image_ref:
     echo "==> Applying user.component xattrs via fakecap-restore..."
     $SUDO_CMD "$FAKECAP_RESTORE" files/fakecap-manifest.tsv "$MERGED"
 
-    LOADED=$($SUDO_CMD podman run --rm \
+    # Write the layer blobs to a directory instead of streaming an OCI
+    # archive through `podman run` stdout into `podman load`
+    # (coreos/chunkah#137). Ohio's path: chunkah 1 min and the import 1.9 min,
+    # where this pipe took 21.3 + 4.5 min (run 47989162624).
+    OUTPUT_DIR=$($SUDO_CMD mktemp -d -p "$(dirname "$UPPER")")
+    CHUNKAH_REF="quay.io/coreos/chunkah:v0.6.0@sha256:ff8b8b466a942ec6000445d4001fc661e2fc5a952ad9ee29b4de9ab09d1d1708"
+    for attempt in 1 2 3; do
+        $SUDO_CMD podman pull "$CHUNKAH_REF" && break
+        echo "==> chunkah pull attempt $attempt failed, retrying in 10s..."
+        [ "$attempt" -lt 3 ] && sleep 10
+    done
+    $SUDO_CMD podman run --rm \
+        --pull never \
         --security-opt label=type:unconfined_t \
         -v "${MERGED}:/chunkah:ro" \
+        -v "${OUTPUT_DIR}:/chunkah-output:rw" \
+        -e "CHUNKAH_ROOTFS=/chunkah" \
         -e "CHUNKAH_CONFIG_STR=$CONFIG" \
-        quay.io/coreos/chunkah:latest build --max-layers 128 \
-        | $SUDO_CMD podman load)
+        "$CHUNKAH_REF" build --max-layers 128 --prune /sysroot/ \
+        --output oci:/chunkah-output/image
 
-    echo "$LOADED"
-
-    NEW_REF=$(echo "$LOADED" | grep -oP '(?<=Loaded image: ).*' || \
-              echo "$LOADED" | grep -oP '(?<=Loaded image\(s\): ).*')
-
-    if [ -n "$NEW_REF" ] && [ "$NEW_REF" != "{{image_ref}}" ]; then
-        echo "==> Retagging chunked image to {{image_ref}}..."
-        $SUDO_CMD podman tag "$NEW_REF" "{{image_ref}}"
-    fi
+    NEW_ID=$($SUDO_CMD podman pull --quiet "oci:${OUTPUT_DIR}/image")
+    $SUDO_CMD rm -rf "$OUTPUT_DIR"
+    echo "==> Tagging chunked image ${NEW_ID} as {{image_ref}}..."
+    $SUDO_CMD podman tag "$NEW_ID" "{{image_ref}}"
 
 # ── bcvk (fast VM testing) ───────────────────────────────────────────
 _ensure-bcvk:
