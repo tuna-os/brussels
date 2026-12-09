@@ -1,0 +1,34 @@
+# Causes of gnome-build-meta and freedesktop-sdk cache misses against Dakota
+# that Brussels accepts. tuna-os/bst-ci alignment_check.py fails a pull
+# request on any other cause (estimate-build.yml, alignment_fatal). Each
+# entry says why Brussels' graph differs from Dakota's; remove it when the
+# reason goes away.
+
+# The XFCE desktop in place of GNOME's core apps.
+core/meta-xfce-core-apps.bst
+
+# Overrides freedesktop-sdk vm/mesa-default.bst (see elements/freedesktop-sdk.bst).
+core/mesa-default.bst
+
+# dnsmasq under %{prefix} for libvirt; see the element for the exit condition.
+core/dnsmasq.bst
+
+# bootc ahead of gnome-build-meta's release.
+gnomeos-deps/bootc.bst
+
+# Brussels builds its image with gnome-build-meta's own OCI pipeline
+# (oci/gnomeos, oci/platform, the freedesktop-sdk kernel and signing tools).
+# Dakota builds its image with its own elements, so Dakota's cache has none
+# of these.
+freedesktop-sdk.bst:components/linux.bst
+freedesktop-sdk.bst:components/sign-file.bst
+freedesktop-sdk.bst:components/_private/sbsigntools.bst
+freedesktop-sdk.bst:components/flatpak-minimal-image.bst
+freedesktop-sdk.bst:integration/extra-fs.bst
+freedesktop-sdk.bst:vm/config/*
+freedesktop-sdk.bst:oci/oci-builder.bst
+gnome-build-meta.bst:gnomeos-deps/plymouth-gnome-theme.bst
+gnome-build-meta.bst:gnomeos/public-keys.bst
+gnome-build-meta.bst:gnomeos/systemd-pcrlock-workaround.bst
+gnome-build-meta.bst:sdk/os-release.bst
+gnome-build-meta.bst:oci/*

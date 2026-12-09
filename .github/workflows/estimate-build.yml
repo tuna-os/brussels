@@ -47,3 +47,7 @@ jobs:
       plan_from_remotes: true
       history_workflow: build-multirunner.yml
       overhead_minutes: '280'
+      # Fail a pull request whose change gives Dakota-cached elements new
+      # keys, unless .github/dakota-alignment-allow.txt lists the cause
+      # (tuna-os/bst-ci#161).
+      alignment_fatal: true
