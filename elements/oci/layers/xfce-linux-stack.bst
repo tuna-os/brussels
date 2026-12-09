@@ -6,6 +6,11 @@ depends:
   - xfce-linux/deps.bst
   # gnome-build-meta gnomeos stack (provides freedesktop-sdk base)
   - gnome-build-meta.bst:oci/gnomeos/stack.bst
+  # Branding from tunaos.toml (scripts/render-branding.sh). Last, so the
+  # os-release, /etc/issue, fastfetch and plymouthd.defaults here replace
+  # GNOME OS's in the layer.
+  - oci/os-release.bst
+  - xfce-linux/branding.bst
 
 public:
   bst:
