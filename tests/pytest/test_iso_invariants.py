@@ -310,3 +310,13 @@ def test_source_tracker_keeps_no_token_in_the_checkout():
     assert "token:" not in checkout
     track = workflow.index("just bst source track")
     assert workflow.index("gh auth setup-git") > track
+
+
+def test_container_derives_base_image_from_payload_ref():
+    """brussels#298: the live root must come from the payload's channel, not
+    the Containerfile default (:latest), or a stable ISO boots a nightly
+    kernel and initramfs."""
+    justfile = (REPO / "iso.justfile").read_text()
+    assert re.search(r'^container target payload_ref=""', justfile, re.M)
+    assert re.search(r"just [^\n]*container \{\{target\}\} \"\$\{PAYLOAD_REF\}\"", justfile)
+    assert "BASE_IMAGE='{{payload_ref}}'" in justfile
