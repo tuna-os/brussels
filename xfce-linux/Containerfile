@@ -42,6 +42,29 @@ RUN set -ex; \
         /tmp/initramfs.img "${kernel}"; \
     ls -lh /tmp/initramfs.img
 
+# ── Stage 2b: installer Flatpak ──────────────────────────────────────────────
+# The installer frontend (org.tunaos.InstallerXfce, tuna-os/installer) is built into the ISO
+# from the Flatpak OCI bundle that tuna-os/installer's publish-oci.yml pushes
+# to ghcr.io/tuna-os/bootc-installer:xfce-x86_64, fetched by manifest
+# digest and imported into a local ostree repo. No Flatpak remote is used:
+# the tuna-os Flatpak remote is not used by TunaOS images. This
+# is the artifact and method of tuna-os/tunaos
+# installer-medium/frontends/xfce/pin.env. Bump the digest on purpose, from
+# `skopeo inspect docker://ghcr.io/tuna-os/bootc-installer:xfce-x86_64`.
+FROM debian:sid@sha256:06889db0e48042b40d026b4505858812e4cb29f5cf7822189bb5be6522b4bee0 AS installer-flatpak
+ARG INSTALLER_OCI_REPO=ghcr.io/tuna-os/bootc-installer
+ARG INSTALLER_OCI_DIGEST=sha256:f64327d6f26e841d378062c691b3b716a6e8479352a3a8eee9812c6dea912c63
+ARG INSTALLER_REF=app/org.tunaos.InstallerXfce/x86_64/master
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        ca-certificates flatpak ostree skopeo && \
+    rm -rf /var/lib/apt/lists/* && \
+    skopeo copy --retry-times 5 "docker://${INSTALLER_OCI_REPO}@${INSTALLER_OCI_DIGEST}" "oci:/installer-oci:${INSTALLER_REF}" && \
+    grep -q "\"${INSTALLER_OCI_DIGEST}\"" /installer-oci/index.json && \
+    ostree init --repo=/installer-repo --mode=archive-z2 && \
+    flatpak build-import-bundle --oci /installer-repo /installer-oci && \
+    ostree --repo=/installer-repo rev-parse "${INSTALLER_REF}"
+
 # ── Stage 3: Final xfce-linux live image ─────────────────────────────────────
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
@@ -61,6 +84,7 @@ RUN kernel=$(ls /usr/lib/modules | sort -V | tail -1) && \
 # ── Flatpak install layer ─────────────────────────────────────────────────────
 COPY src/flatpaks /tmp/flatpaks-list
 RUN --mount=type=bind,source=src,target=/src \
+    --mount=type=bind,from=installer-flatpak,source=/installer-repo,target=/installer-repo,rw \
     --mount=type=cache,target=/var/cache/flatpak-dl,id=xfce-linux-flatpak \
     /src/install-flatpaks.sh
 
