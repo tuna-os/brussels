@@ -51,6 +51,23 @@ def test_polkit_action_id_is_shared_constant():
     assert "org.tunaos.Installer.install" in CONFIGURE_LIVE
 
 
+def test_fisherman_var_tmp_redirect_is_contained():
+    """The shipped installer Flatpak's fisherman predates tuna-os/fisherman#530.
+
+    It bind-mounts the target scratch over the host /var/tmp for the whole
+    install; a PrivateTmp service that starts in that window pins the target
+    and finalize fails with EBUSY (fisherman#505). The E2E wrapper runs the
+    binary in a private mount namespace so the bind is invisible to every
+    other process and disappears with it, like #530 does inside fisherman.
+    """
+    wrapper = (REPO / "scripts/fisherman-install.sh").read_text()
+    assert "unshare --mount --propagation private" in wrapper
+    assert 'unshare --mount --propagation private "${FISHERMAN_CMD[@]}"' in wrapper
+    # An unavailable unshare must fall back to the old host-wide bind, not
+    # silently drop the containment while claiming it.
+    assert "no private mount namespace" in wrapper
+
+
 def test_fisherman_symlink_target():
     """Frontends run `pkexec /usr/local/bin/fisherman`; the symlink must be
     created and the polkit annotate path must match."""

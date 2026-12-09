@@ -22,8 +22,29 @@ set -euo pipefail
 RECIPE="${1:-/tmp/plain-recipe.json}"
 FISHERMAN_BIN="${FISHERMAN_BIN:-/usr/local/bin/fisherman}"
 
+# The fisherman bundled in the installer Flatpak predates
+# tuna-os/fisherman#530. Its OCI export bind-mounts the target's scratch dir
+# over the host's /var/tmp for the whole install and ignores a failed restore.
+# A host service with PrivateTmp=yes that starts in that window keeps the
+# target btrfs busy, and finalize dies with:
+#
+#   mount: /var/mnt/fisherman-target: mount point is busy.
+#   cryptsetup luksClose fisherman-root: Device or resource busy
+#
+# (tuna-os/fisherman#505; brussels run 47373883639). #530 scopes that bind to
+# a private mount namespace. Do the same around the shipped binary so the
+# bind is invisible to every other process and vanishes on exit. Where
+# unshare is unavailable, fall back to the old host-wide bind.
+FISHERMAN_CMD=("$FISHERMAN_BIN" "$RECIPE")
+if unshare --mount --propagation private true 2>/dev/null; then
+	FISHERMAN_CMD=(unshare --mount --propagation private "${FISHERMAN_CMD[@]}")
+	echo "==> running fisherman in a private mount namespace (tuna-os/fisherman#505)"
+else
+	echo "==> WARNING: no private mount namespace; fisherman's /var/tmp bind is host-wide" >&2
+fi
+
 FISH_RC=0
-"$FISHERMAN_BIN" "$RECIPE" >/tmp/fish.log 2>&1 || FISH_RC=$?
+"${FISHERMAN_CMD[@]}" >/tmp/fish.log 2>&1 || FISH_RC=$?
 cat /tmp/fish.log
 
 PATCH_HOSTNAME=0

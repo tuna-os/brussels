@@ -1,0 +1,9 @@
+# Intended exceptions for tests/pytest/test_doc_references.py.
+# One entry per line: <markdown file or *> :: <reference as written> :: <reason>
+# The reason is required. Lines starting with # are comments.
+* :: files/filemap.json :: generated at build time by scripts/gen-filemap.py, never committed
+* :: files/fakecap-manifest.tsv :: generated at build time by scripts/gen-filemap.py, never committed
+docs/ci-and-iso-pipeline.md :: scripts/ci-build-matrix.py :: lives in tuna-os/bst-ci, not this repository
+docs/ci-and-iso-pipeline.md :: scripts/cas_bootstrap.py :: lives in tuna-os/bst-ci; the just recipe downloads it at a pinned commit
+docs/ci-and-iso-pipeline.md :: xfce-linux/xfce4-screensaver.bst :: element path relative to elements/ (elements/xfce-linux/xfce4-screensaver.bst)
+docs/ci-and-iso-pipeline.md :: docs/ci-troubleshooting/failure-catalog.md :: path inside the tuna-os/tunaos repository (linked by URL)
