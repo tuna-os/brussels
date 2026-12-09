@@ -9,7 +9,7 @@
       "icon": "resource:///org/bootcinstaller/Installer/images/aurora.png",
       "bootloader": "systemd",
       "filesystem": "ext4",
-      "composefs": false,
+      "composefs": true,
       "needs_user_creation": false,
       "flatpak_var_path": "state/os/default/var"
     }

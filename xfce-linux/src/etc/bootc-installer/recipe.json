@@ -4,7 +4,7 @@
   "distro_logo": "resource:///org/bootcinstaller/Installer/images/aurora.png",
   "imgref": "ghcr.io/tuna-os/brussels:latest",
   "bootloader": "systemd",
-  "composeFsBackend": false,
+  "composeFsBackend": true,
   "tour": {
     "welcome": {
       "title": "Welcome to Brussels",
