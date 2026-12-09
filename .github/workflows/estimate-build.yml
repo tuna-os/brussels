@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   estimate:
-    uses: tuna-os/bst-ci/.github/workflows/estimate-build.yml@ef19ece528e65fb547144b1832718444a68b3b74  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
+    uses: tuna-os/bst-ci/.github/workflows/estimate-build.yml@6c24187cf072c0bdfa225c8a89cdf979b1de0526  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
     permissions:
       contents: read
       actions: read
@@ -47,3 +47,7 @@ jobs:
       plan_from_remotes: true
       history_workflow: build-multirunner.yml
       overhead_minutes: '280'
+      # Fail a pull request whose change gives Dakota-cached elements new
+      # keys, unless .github/dakota-alignment-allow.txt lists the cause
+      # (tuna-os/bst-ci#161).
+      alignment_fatal: true
