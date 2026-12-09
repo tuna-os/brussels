@@ -9,7 +9,6 @@
 #   TARGET: path to target directory (contains payload_ref)
 #   SSH_PORT: SSH port for QEMU VM
 #   MONITOR_LIVE: path to QEMU monitor socket
-#   FISHER_REPO: path to fisherman Git repository
 #   RECIPE_PATH: destination path for recipe in /tmp on VM
 #   INSTALL_TYPE: string for logging (e.g., "plain" or "LUKS")
 #   DISK: disk device (typically /dev/vda)
@@ -134,22 +133,19 @@ lib_run_composefs_install() {
 }
 
 # ─────────────────────────────────────────────────────────────────────────
-# Ostree Path: bootcDirect (fisherman runs bootc natively)
+# Ostree Path: bootcDirect (the fisherman shipped on the ISO)
 # ─────────────────────────────────────────────────────────────────────────
 
 lib_run_bootcdirect_install() {
 	local recipe_tmp="$1"
 	local recipe_dest="$2"
-	
-	echo "Uploaded recipe — building patched fisherman for bootcDirect..." >&2
-	FISHERMAN_BIN=$(mktemp /tmp/fisherman-XXXXXX)
-	trap "rm -f '${recipe_tmp}' '${FISHERMAN_BIN}'" EXIT
-	(cd "${FISHER_REPO}" && CGO_ENABLED=0 go build -o "${FISHERMAN_BIN}" ./cmd/fisherman/)
-	$SCP "${FISHERMAN_BIN}" liveuser@127.0.0.1:/tmp/fisherman
-	$SSH 'chmod +x /tmp/fisherman'
-	echo "Running fisherman (bootcDirect, takes several minutes)..." >&2
+
+	# Use the fisherman the ISO ships, exactly as the graphical installer
+	# does. The old path built a separate binary from a local checkout that
+	# CI never provides and the user never installs.
+	echo "Uploaded recipe — running the shipped fisherman (bootcDirect, takes several minutes)..." >&2
 	$SCP "${recipe_tmp}" liveuser@127.0.0.1:"${recipe_dest}"
-	if ! $SSH "$(lib_fisherman_cmd /tmp/fisherman "${recipe_dest}")"; then
+	if ! $SSH "$(lib_fisherman_cmd /usr/local/bin/fisherman "${recipe_dest}")"; then
 		echo "=== INSTALL FAILURE DIAGNOSTICS ===" >&2
 		echo "--- dmesg ---" >&2
 		$SSH 'sudo dmesg | tail -n 100' || true

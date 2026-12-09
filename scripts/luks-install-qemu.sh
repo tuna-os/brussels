@@ -5,8 +5,8 @@
 
 set -euo pipefail
 
-if [[ $# -lt 5 ]]; then
-	echo "Usage: $0 <target> <luks_passphrase> <ssh_port> <monitor_live_socket> <fisher_repo>" >&2
+if [[ $# -lt 4 ]]; then
+	echo "Usage: $0 <target> <luks_passphrase> <ssh_port> <monitor_live_socket>" >&2
 	exit 1
 fi
 
@@ -14,7 +14,6 @@ TARGET="$1"
 PASSPHRASE="$2"
 SSH_PORT="$3"
 MONITOR_LIVE="$4"
-FISHER_REPO="$5"
 
 DISK="/dev/vda"
 

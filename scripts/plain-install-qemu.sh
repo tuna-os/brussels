@@ -5,15 +5,14 @@
 
 set -euo pipefail
 
-if [[ $# -lt 4 ]]; then
-	echo "Usage: $0 <target> <ssh_port> <monitor_live_socket> <fisher_repo>" >&2
+if [[ $# -lt 3 ]]; then
+	echo "Usage: $0 <target> <ssh_port> <monitor_live_socket>" >&2
 	exit 1
 fi
 
 TARGET="$1"
 SSH_PORT="$2"
 MONITOR_LIVE="$3"
-FISHER_REPO="$4"
 
 DISK="/dev/vda"
 

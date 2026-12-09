@@ -64,7 +64,7 @@ def test_fisherman_var_tmp_redirect_is_contained():
     assert "unshare --mount --propagation private" in lib
     # Both the composefs and bootcDirect paths must go through the helper.
     assert 'lib_fisherman_cmd /usr/local/bin/fisherman' in lib
-    assert 'lib_fisherman_cmd /tmp/fisherman' in lib
+    assert lib.count('lib_fisherman_cmd /usr/local/bin/fisherman') >= 2
     # An unavailable unshare must fall back to the old host-wide bind, not
     # silently drop the containment while claiming it.
     assert "no private mount namespace" in lib
@@ -365,5 +365,8 @@ def test_install_gates_use_the_shipped_installer_config():
         assert "composeFsBackend" not in text, f"{path.name} sets composeFsBackend literally"
         assert not re.search(r'"?bootloader"?\s*[:=]', text), f"{path.name} sets bootloader literally"
         assert "lib_build_recipe" in text, f"{path.name} must build its recipe from the shipped config"
-    assert "/etc/bootc-installer/recipe.json" in (scripts / "lib-install-qemu.sh").read_text()
+    lib = (scripts / "lib-install-qemu.sh").read_text()
+    assert "/etc/bootc-installer/recipe.json" in lib
+    assert "go build" not in lib, "the gates must run the fisherman shipped on the ISO, not build one"
+    assert "/usr/local/bin/fisherman" in lib
     assert not (scripts / "fisherman-install.sh").exists(), "fisherman must run directly, not through a repairing wrapper"
