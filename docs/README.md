@@ -22,6 +22,8 @@ top-level docs instead:
   release tag.
 - **[`session-and-locking.md`](session-and-locking.md)** — how a session
   starts from GDM, and how the screen locks.
+- **[`branding.md`](branding.md)** — how the image takes its name, accent
+  and splash from `tunaos.toml`, and the check of them at boot.
 - **[`retro.md`](retro.md)** — the `brussels-retro` variant
   (a classic theme on the same image), and how CI builds it.
 - **[`auto-qa-tuning.md`](auto-qa-tuning.md)** — the policy for the timeouts

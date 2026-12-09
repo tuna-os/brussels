@@ -76,12 +76,13 @@ later in one planned step, together with the download pages.
 
 ### os-release
 
-`files/etc/os-release` has the Brussels identity. The image does not install
-that file at this time. The published image has the os-release of the
-parent layer, which is GNOME OS. Thus no system in use matches on
-`ID=xfce-linux`, and the change of `ID` to `brussels` breaks nothing. When a
-later change installs the file, `DEFAULT_HOSTNAME=brussels` applies only to
-a system that has no static hostname.
+The image installs the os-release that `scripts/render-branding.sh`
+renders from `tunaos.toml` (see [the brand page](branding.md)). Before this, the
+published image had the os-release of the parent layer, which is GNOME OS
+(`ID=org.gnome.os`). The new file has `ID=brussels` and
+`ID_LIKE=org.gnome.os`, as Ohio has on the same base.
+`DEFAULT_HOSTNAME=brussels` applies only to a system that has no static
+hostname.
 
 ### Installer media
 

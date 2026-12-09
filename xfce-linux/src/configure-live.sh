@@ -11,6 +11,25 @@ set -exo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# ── Branding ──────────────────────────────────────────────────────────────────
+# Names, the live hostname and the installer strings below come from
+# tunaos.toml, as this commit renders it (files/branding/generated/branding.env,
+# which the Containerfile copies here). The image carries the same file
+# (xfce-linux/branding.bst), but a pull request builds its ISO from an image published earlier.
+# shellcheck source=/dev/null
+. "$SCRIPT_DIR/sibling-branding.env"
+
+# Fill the @SIBLING_*@ and @TUNAOS_PROJECT_NAME@ tokens of an installer file.
+render_branding() {
+    sed -e "s|@SIBLING_NAME@|${SIBLING_NAME}|g" \
+        -e "s|@SIBLING_DESCRIPTION@|${SIBLING_DESCRIPTION}|g" \
+        -e "s|@TUNAOS_PROJECT_NAME@|${TUNAOS_PROJECT_NAME}|g" "$1" > "$2"
+    if grep -q '@[A-Z_]*@' "$2"; then
+        echo "ERROR: unrendered branding token in $2" >&2
+        exit 1
+    fi
+}
+
 # ── VERSION_ID ────────────────────────────────────────────────────────────────
 if grep -q '^VERSION_ID=' /usr/lib/os-release 2>/dev/null; then
     sed -i 's/^VERSION_ID=.*/VERSION_ID=latest/' /usr/lib/os-release
@@ -219,15 +238,15 @@ mkdir -p /var/fisherman-tmp
 
 # ── Installer configuration ───────────────────────────────────────────────────
 mkdir -p /etc/bootc-installer
-cp "$SCRIPT_DIR/etc/bootc-installer/images.json" /etc/bootc-installer/images.json
-cp "$SCRIPT_DIR/etc/bootc-installer/recipe.json"  /etc/bootc-installer/recipe.json
+render_branding "$SCRIPT_DIR/etc/bootc-installer/images.json" /etc/bootc-installer/images.json
+render_branding "$SCRIPT_DIR/etc/bootc-installer/recipe.json" /etc/bootc-installer/recipe.json
 touch /etc/bootc-installer/live-iso-mode
 
 # tuna-installer frontends read /etc/tuna-installer/ (INSTALLER-FRONTENDS.md).
 # The install payload is the OCI layout that iso.justfile binds in
 # /etc/bootc-installer/media-input.json, not a containers-storage store.
 mkdir -p /etc/tuna-installer
-cp "$SCRIPT_DIR/etc/bootc-installer/images.json" /etc/tuna-installer/images.json
+render_branding "$SCRIPT_DIR/etc/bootc-installer/images.json" /etc/tuna-installer/images.json
 
 # ── Installer autostart (XFCE variant) ────────────────────────────────────────
 # org.tunaos.InstallerXfce is built into the ISO from its digest-pinned OCI
@@ -237,7 +256,7 @@ INSTALLER_APP_ID="org.tunaos.InstallerXfce"
 mkdir -p /etc/xdg/autostart
 cat > /etc/xdg/autostart/tuna-installer.desktop << DTEOF
 [Desktop Entry]
-Name=Brussels Installer
+Name=${SIBLING_INSTALLER_NAME}
 Exec=flatpak run ${INSTALLER_APP_ID}
 Icon=system-software-install
 Terminal=false
@@ -248,8 +267,8 @@ DTEOF
 mkdir -p /usr/share/applications
 cat > /usr/share/applications/xfce-linux-installer.desktop << DTEOF
 [Desktop Entry]
-Name=Brussels Installer
-Comment=Install Brussels to your computer
+Name=${SIBLING_INSTALLER_NAME}
+Comment=${SIBLING_INSTALL_TITLE} to your computer
 Exec=flatpak run ${INSTALLER_APP_ID}
 Icon=system-software-install
 Type=Application
@@ -311,4 +330,4 @@ STOREOF
 
 # ── /etc/hostname ─────────────────────────────────────────────────────────────
 mkdir -p /usr/lib/tmpfiles.d
-echo 'f /etc/hostname 0644 - - - xfce-linux-live' > /usr/lib/tmpfiles.d/live-hostname.conf
+echo "f /etc/hostname 0644 - - - ${SIBLING_LIVE_HOSTNAME}" > /usr/lib/tmpfiles.d/live-hostname.conf

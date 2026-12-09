@@ -77,6 +77,10 @@ config:
       dconf update /layer/etc/dconf/db
 
     - |
+      # The image's name, description and vendor come from tunaos.toml,
+      # through the branding the layer carries (xfce-linux/branding.bst).
+      for env in /layer/usr/share/*/sibling-branding.env; do . "$env"; done
+      test -n "${SIBLING_NAME:-}"
       cd "%{install-root}"
       build-oci <<EOF
       mode: oci
@@ -87,17 +91,17 @@ config:
         parent:
           image: /parent
         layer: /layer
-        comment: "Import Brussels layer"
+        comment: "Import ${SIBLING_NAME} layer"
         config:
           Labels:
             'com.github.containers.toolbox': 'true'
-            'org.opencontainers.image.title': 'Brussels'
-            'org.opencontainers.image.description': 'Brussels by TunaOS: experimental Xfce Wayland desktop with xfwl4'
-            'org.opencontainers.image.vendor': 'TunaOS'
+            'org.opencontainers.image.title': '${SIBLING_NAME}'
+            'org.opencontainers.image.description': '${SIBLING_DESCRIPTION}'
+            'org.opencontainers.image.vendor': '${TUNAOS_PROJECT_NAME}'
             'org.opencontainers.image.licenses': 'GPL-3.0'
             'org.opencontainers.image.url': 'https://github.com/tuna-os/brussels'
             'org.opencontainers.image.source': 'https://github.com/tuna-os/brussels'
             'containers.bootc': '1'
         index-annotations:
-          'org.opencontainers.image.ref.name': 'ghcr.io/tuna-os/brussels:latest'
+          'org.opencontainers.image.ref.name': '${SIBLING_IMAGE}:latest'
       EOF
