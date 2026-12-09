@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   follow:
-    uses: tuna-os/bst-ci/.github/workflows/follow-junctions.yml@466f924bc46fdfe168b6dd0b14dddb08962f5427  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
+    uses: tuna-os/bst-ci/.github/workflows/follow-junctions.yml@01964b697b221c1d56136d8c308cd435594d1308  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
     permissions:
       contents: write
       pull-requests: write
