@@ -90,4 +90,9 @@ RUN --mount=type=bind,source=src,target=/src \
 
 # ── Live-environment configure layer ─────────────────────────────────────────
 COPY src/ /tmp/src/
+# The brand this commit renders from tunaos.toml (files/branding/generated/,
+# passed by iso.justfile as the `branding` build context). configure-live.sh
+# reads it, not the payload image's copy: a pull request installs an image
+# published before its own change.
+COPY --from=branding branding.env /tmp/src/sibling-branding.env
 RUN chmod +x /tmp/src/configure-live.sh && /tmp/src/configure-live.sh

@@ -12,17 +12,12 @@ set -exo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # ── Branding ──────────────────────────────────────────────────────────────────
-# The image carries its brand, rendered from tunaos.toml (xfce-linux/branding.bst):
-# names, the live hostname and the installer strings below come from it.
-shopt -s nullglob
-branding_env=(/usr/share/*/sibling-branding.env)
-shopt -u nullglob
-if [[ ${#branding_env[@]} -ne 1 ]]; then
-    echo "ERROR: expected one /usr/share/*/sibling-branding.env in the image, found ${#branding_env[@]}" >&2
-    exit 1
-fi
+# Names, the live hostname and the installer strings below come from
+# tunaos.toml, as this commit renders it (files/branding/generated/branding.env,
+# which the Containerfile copies here). The image carries the same file
+# (xfce-linux/branding.bst), but a pull request builds its ISO from an image published earlier.
 # shellcheck source=/dev/null
-. "${branding_env[0]}"
+. "$SCRIPT_DIR/sibling-branding.env"
 
 # Fill the @SIBLING_*@ and @TUNAOS_PROJECT_NAME@ tokens of an installer file.
 render_branding() {

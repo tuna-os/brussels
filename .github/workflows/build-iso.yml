@@ -213,7 +213,12 @@ jobs:
           # The booted system must show the brand tunaos.toml gives it.
           verdict="$(sudo grep -aoE "TUNAOS_BRANDING_(OK|FAIL)[^\r]*" /tmp/serial.log | tail -1 || true)"
           echo "branding: ${verdict:-absent}"
-          if [[ "$verdict" != TUNAOS_BRANDING_OK* ]]; then
+          # A pull request boots its ISO on the published image, which may
+          # predate the contract: there a missing verdict is a warning, and
+          # only a FAIL blocks. Everywhere else the verdict must be OK.
+          if [[ -z "$verdict" && "${GITHUB_EVENT_NAME}" == pull_request ]]; then
+            echo "::warning::the payload image prints no branding verdict (published before the contract)"
+          elif [[ "$verdict" != TUNAOS_BRANDING_OK* ]]; then
             echo "ERROR: branding contract ${verdict:-printed no verdict}"
             sudo grep -a -E "^\s+(ok|skip|FAIL):|Branding of" /tmp/serial.log | tail -20 || true
             exit 1

@@ -62,6 +62,7 @@ container target payload_ref="":
         --build-arg BASE_IMAGE="${BASE_IMAGE}" \
         --build-arg DEBUG={{debug}} \
         --build-arg INSTALLER_CHANNEL={{installer_channel}} \
+        --build-context branding=./files/branding/generated \
         -t {{target}}-installer ./{{target}}
 
 # Build the Debian-based ISO assembly container for the given target.
