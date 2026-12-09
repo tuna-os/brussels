@@ -47,46 +47,6 @@ setup() {
   [ "$status" -eq 0 ]
 }
 
-# ── gen-filemap.py functional tests ────────────────────────────────────────
-
-@test "gen-filemap.py: produces valid YAML output" {
-  run python3 -c "
-import sys
-sys.path.insert(0, '${REPO_ROOT}/scripts')
-# Basic import and syntax check
-import ast, py_compile
-py_compile.compile('${REPO_ROOT}/scripts/gen-filemap.py', doraise=True)
-print('Syntax OK')
-"
-  [ "$status" -eq 0 ]
-}
-
-@test "gen-filemap.py: handles empty input gracefully" {
-  run python3 -c "
-import sys
-sys.path.insert(0, '${REPO_ROOT}/scripts')
-# Verify it can be imported without errors
-with open('${REPO_ROOT}/scripts/gen-filemap.py') as f:
-    code = compile(f.read(), 'gen-filemap.py', 'exec')
-    print('Compiled OK')
-"
-  [ "$status" -eq 0 ]
-}
-
-# ── apply-xattrs.py functional tests ───────────────────────────────────────
-
-@test "apply-xattrs.py: valid Python syntax and imports" {
-  run python3 -c "
-import sys
-sys.path.insert(0, '${REPO_ROOT}/scripts')
-import ast
-with open('${REPO_ROOT}/scripts/apply-xattrs.py') as f:
-    ast.parse(f.read())
-print('Syntax OK')
-"
-  [ "$status" -eq 0 ]
-}
-
 # ── bst-dashboard.py functional tests ──────────────────────────────────────
 
 @test "bst-dashboard.py: valid Python syntax" {

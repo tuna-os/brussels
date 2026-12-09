@@ -152,79 +152,27 @@ show-me-the-future:
     fi
 
 # ── Chunkah ──────────────────────────────────────────────────────────
+# Split the exported image into one layer per component with tuna-os/bst-ci's
+# scripts/chunkify.sh (tuna-os/bst-ci#163), the one copy every BuildStream
+# image shares. It is Dakota's method: it reads only the ownership manifest
+# that `just export` bound to the image ID
+# (.build-ownership/<image-id>/fakecap-manifest.tsv), applies it as
+# user.component xattrs on an overlay with files/fakecap/fakecap-restore,
+# and runs chunkah v0.6.0 (pinned by digest) with --prune /sysroot/.
+# --max-layers 128 is the Brussels value from before this flow.
+# The commit is bst_ci_rev (just/local-cache.just), which
+# tests/pytest/test_cas_restore_stream.py holds equal to the
+# multirunner-build.yml pin.
 chunkify image_ref:
     #!/usr/bin/env bash
     set -euo pipefail
-
-    SUDO_CMD=""
-    if [ "$(id -u)" -ne 0 ]; then
-        SUDO_CMD="sudo"
+    dir="${HOME}/.cache/bst-ci/chunkify-${bst_ci_rev}"
+    if [ ! -x "$dir/scripts/chunkify.sh" ]; then
+        rm -rf "$dir"; git init -q "$dir"
+        git -C "$dir" fetch -q --depth 1 https://github.com/tuna-os/bst-ci "${bst_ci_rev}"
+        git -C "$dir" checkout -q FETCH_HEAD
     fi
-
-    echo "==> Chunkifying {{image_ref}}..."
-
-    CONFIG=$($SUDO_CMD podman inspect "{{image_ref}}")
-
-    FAKECAP_RESTORE="{{justfile_directory()}}/files/fakecap/fakecap-restore"
-    if [ ! -x "$FAKECAP_RESTORE" ]; then
-        echo "==> Compiling fakecap-restore..."
-        gcc -O2 -o "$FAKECAP_RESTORE" "{{justfile_directory()}}/files/fakecap/fakecap-restore.c"
-    fi
-
-    # gen-filemap.py reads the BuildStream CAS. CI deletes the CAS before
-    # export (#159), so it pre-generates the filemap while the cache still
-    # exists and sets FILEMAP_PREGENERATED=1; regenerating here would fail with
-    # "None of the specified artifacts are cached".
-    if [ "${FILEMAP_PREGENERATED:-0}" = "1" ] && [ -s files/fakecap-manifest.tsv ]; then
-        echo "==> Using pre-generated component filemap"
-    else
-        echo "==> Generating component filemap..."
-        python3 scripts/gen-filemap.py
-    fi
-
-    LOWER=$($SUDO_CMD podman image mount "{{image_ref}}")
-
-    cleanup() {
-        $SUDO_CMD umount "$MERGED" 2>/dev/null || true
-        $SUDO_CMD rm -rf "$UPPER" "$WORK" "$MERGED" "${OUTPUT_DIR:-}"
-        $SUDO_CMD podman image umount "{{image_ref}}" 2>/dev/null || true
-    }
-    trap cleanup EXIT
-
-    UPPER=$(mktemp -d); WORK=$(mktemp -d); MERGED=$(mktemp -d)
-    $SUDO_CMD chmod 755 "$UPPER" "$WORK" "$MERGED"
-    $SUDO_CMD mount -t overlay overlay \
-        -o "lowerdir=${LOWER},upperdir=${UPPER},workdir=${WORK}" \
-        "$MERGED"
-
-    echo "==> Applying user.component xattrs via fakecap-restore..."
-    $SUDO_CMD "$FAKECAP_RESTORE" files/fakecap-manifest.tsv "$MERGED"
-
-    # Write the layer blobs to a directory instead of streaming an OCI
-    # archive through `podman run` stdout into `podman load`
-    # (coreos/chunkah#137). Ohio's path: chunkah 1 min and the import 1.9 min,
-    # where this pipe took 21.3 + 4.5 min (run 47989162624).
-    OUTPUT_DIR=$($SUDO_CMD mktemp -d -p "$(dirname "$UPPER")")
-    CHUNKAH_REF="quay.io/coreos/chunkah:v0.6.0@sha256:ff8b8b466a942ec6000445d4001fc661e2fc5a952ad9ee29b4de9ab09d1d1708"
-    for attempt in 1 2 3; do
-        $SUDO_CMD podman pull "$CHUNKAH_REF" && break
-        echo "==> chunkah pull attempt $attempt failed, retrying in 10s..."
-        [ "$attempt" -lt 3 ] && sleep 10
-    done
-    $SUDO_CMD podman run --rm \
-        --pull never \
-        --security-opt label=type:unconfined_t \
-        -v "${MERGED}:/chunkah:ro" \
-        -v "${OUTPUT_DIR}:/chunkah-output:rw" \
-        -e "CHUNKAH_ROOTFS=/chunkah" \
-        -e "CHUNKAH_CONFIG_STR=$CONFIG" \
-        "$CHUNKAH_REF" build --max-layers 128 --prune /sysroot/ \
-        --output oci:/chunkah-output/image
-
-    NEW_ID=$($SUDO_CMD podman pull --quiet "oci:${OUTPUT_DIR}/image")
-    $SUDO_CMD rm -rf "$OUTPUT_DIR"
-    echo "==> Tagging chunked image ${NEW_ID} as {{image_ref}}..."
-    $SUDO_CMD podman tag "$NEW_ID" "{{image_ref}}"
+    "$dir/scripts/chunkify.sh" --project-dir "{{justfile_directory()}}" --max-layers 128 "{{image_ref}}"
 
 # ── bcvk (fast VM testing) ───────────────────────────────────────────
 _ensure-bcvk:
