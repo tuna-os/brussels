@@ -218,7 +218,7 @@ chunkify image_ref:
         -v "${OUTPUT_DIR}:/chunkah-output:rw" \
         -e "CHUNKAH_ROOTFS=/chunkah" \
         -e "CHUNKAH_CONFIG_STR=$CONFIG" \
-        "$CHUNKAH_REF" build --max-layers 128 \
+        "$CHUNKAH_REF" build --max-layers 128 --prune /sysroot/ \
         --output oci:/chunkah-output/image
 
     NEW_ID=$($SUDO_CMD podman pull --quiet "oci:${OUTPUT_DIR}/image")
