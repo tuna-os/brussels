@@ -38,8 +38,8 @@ always in the CAS of the final CI job (run 36805045437).
    `.build-ownership/<image-id>/fakecap-manifest.tsv`.
 5. `just chunkify` runs `scripts/chunkify.sh` of tuna-os/bst-ci at the
    commit in `bst_ci_rev` (`just/local-cache.just`). It uses only a
-   manifest bound to the image ID, applies the xattrs on an overlay with
-   `files/fakecap/fakecap-restore` and runs Chunkah v0.6.0 with
+   manifest bound to the image ID. It applies the xattrs on an overlay
+   with `files/fakecap/fakecap-restore`. Then it runs Chunkah v0.6.0 with
    `--max-layers 128`.
 
 The CI job does not need the CAS after step 3. The sidecar is part of the
@@ -63,8 +63,8 @@ These files are copies of the Dakota files. Do not change them here.
 - `plugins/chunkah-ownership.py`
 - `plugins/chunkah-ownership.yaml`
 - `scripts/ownership_metadata.py`
-- `files/fakecap/fakecap-restore.c` (chunkify.sh compiles it; the binary is
-  not committed)
+- `files/fakecap/fakecap-restore.c` (chunkify.sh compiles it; git ignores
+  the binary)
 
 The plugin sets the update interval from the element name. Its list knows
 `bluefin/` and not `xfce-linux/`, so XFCE components get `monthly`. Before,
