@@ -116,7 +116,7 @@ jobs:
   multirunner:
     needs: gate
     if: needs.gate.outputs.skip != 'true'
-    uses: tuna-os/bst-ci/.github/workflows/multirunner-build.yml@ef19ece528e65fb547144b1832718444a68b3b74  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
+    uses: tuna-os/bst-ci/.github/workflows/multirunner-build.yml@8c5259b5ab6c5aae9a3222d71d9002e75c1621a6  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
     permissions:
       contents: read
       packages: write
@@ -198,6 +198,14 @@ jobs:
       # tuna-os/ohio run 47541377923, that re-download was 46 of the final
       # job's 79 minutes (tuna-os/bst-ci#135, tuna-os/bst-ci#152).
       delta_chunk_archives: true
+      # Start the part of each chunk that needs nothing from core beside
+      # core (tuna-os/bst-ci#160) instead of waiting for core to finish.
+      early_chunks: true
+      # Push each CAS archive as 8 layers that restore in parallel: one
+      # stream reached 58 MB/s, eight 220 MB/s (tuna-os/bst-ci#152). The
+      # restore in scripts/cas-restore-stream.sh reads them at the same
+      # bst-ci commit.
+      cas_shards: '8'
       # Plan only the elements that no remote cache in buildstream-ci.conf
       # has, and give each one a single owner: core builds only what two
       # chunks share, and every other element goes to the one chunk that
@@ -258,6 +266,10 @@ jobs:
         env:
           MATRIX_KEYS: ${{ needs.multirunner.outputs.matrix_keys }}
           CACHE_KEYS: ${{ needs.multirunner.outputs.cache_keys }}
+          # The core archive's tag: its cache key when an earlier run built
+          # the same core and this run skipped it (tuna-os/bst-ci#168), else
+          # latest.
+          CORE_TAG: ${{ needs.multirunner.outputs.core_tag || 'latest' }}
         run: |
           mkdir -p ~/.cache/buildstream
           REPO_LOWER=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
@@ -270,7 +282,7 @@ jobs:
           # scheduled runs 34072176433, 34176106533 and 34298830711 (#159).
           # scripts/cas-restore-stream.sh pipes the blob through zstd and the bst-ci untar
           # so the compressed bytes never land.
-          scripts/cas-restore-stream.sh "${BASE}-core:latest" \
+          scripts/cas-restore-stream.sh "${BASE}-core:${CORE_TAG}" \
             || echo "::warning::core CAS unavailable — build_final rebuilds it"
           df -h /; du -sh ~/.cache/buildstream
 
