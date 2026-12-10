@@ -1,14 +1,14 @@
 {
   "log_file": "/var/log/bootc-installer.log",
-  "distro_name": "Brussels",
+  "distro_name": "@SIBLING_NAME@",
   "distro_logo": "resource:///org/bootcinstaller/Installer/images/aurora.png",
-  "imgref": "ghcr.io/tuna-os/xfce-linux:latest",
+  "imgref": "ghcr.io/tuna-os/brussels:latest",
   "bootloader": "systemd",
   "composeFsBackend": false,
   "tour": {
     "welcome": {
-      "title": "Welcome to Brussels",
-      "description": "Brussels is an experimental TunaOS desktop built from GNOME OS, freedesktop-sdk and Xfce. Thanks for testing!"
+      "title": "Welcome to @SIBLING_NAME@",
+      "description": "@SIBLING_NAME@ is an experimental @TUNAOS_PROJECT_NAME@ desktop built from GNOME OS, freedesktop-sdk and Xfce. Thanks for testing!"
     },
     "features": {
       "title": "XFCE on Wayland",
@@ -20,7 +20,7 @@
     },
     "completed": {
       "title": "Ready to Install",
-      "description": "Select a disk to install Brussels. The process takes a few minutes."
+      "description": "Select a disk to install @SIBLING_NAME@. The process takes a few minutes."
     }
   },
   "steps": {

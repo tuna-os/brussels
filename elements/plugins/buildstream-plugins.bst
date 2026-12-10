@@ -1,6 +1,11 @@
 kind: junction
 
 sources:
-- kind: tar
-  url: pypi:53/05/602efa27ee4cc04b489af78d401f7ce9ba96185677e8573b2eb71e2ec211/buildstream-plugins-2.5.0.tar.gz
-  ref: 49c57dec88c0b4558f474520c2e29c69ecd42a1e5c07423baae5b29b153e54a6
+- kind: git_repo
+  url: github:apache/buildstream-plugins.git
+  track: '*.*.*'
+  exclude:
+  - '*dev*'
+  ref: 2.8.0-0-g2681232038711d5c3d4ef1ecc962321c33ec72c1
+# OCI manifest types landed upstream (apache/buildstream-plugins#105), so the
+# docker-source OCI 404 patch is no longer needed at 2.8.0.

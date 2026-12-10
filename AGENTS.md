@@ -9,7 +9,7 @@ started.
 ## Architecture
 
 - **Base**: gnome-build-meta's gnomeos OCI image (junction `gnome-build-meta.bst`,
-  branch gnome-50) — provides freedesktop-sdk, systemd, kernel, bootc,
+  branch gnome-51) — provides freedesktop-sdk, systemd, kernel, bootc,
   plymouth, GDM.
 - **XFCE layer**: `elements/xfce-linux/` (xfconf, libxfce4*, xfwl4 compositor,
   session config) composed in `elements/oci/layers/`, final target
@@ -24,11 +24,27 @@ started.
   recipes. See `docs/ci-and-iso-pipeline.md` for the full chain and the
   CI troubleshooting log.
 
+## Junctions follow Dakota
+
+The two junctions (`elements/freedesktop-sdk.bst`, `elements/gnome-build-meta.bst`)
+use the refs, options and patch queues of projectbluefin/dakota. Junction
+elements then have Dakota's cache keys and come from
+cache.projectbluefin.io instead of a local build (tuna-os/bst-ci#142).
+`follow-dakota.yml` makes the same change here when Dakota moves a ref or
+changes a patch: it opens a PR on `auto/follow-dakota` each day.
+Brussels adds only `patches/gnome-build-meta/0100-*.patch` (GNOME MR 4289)
+and the overrides that its comments explain.
+
+A cache server is trust: BuildStream checks no signature on what it serves,
+and the result goes into the signed image. When you add a server to
+`buildstream-ci.conf` or `project.conf`, add it to "Remote Build Caches" in
+`SECURITY.md`; `tests/pytest/test_remote_cache_trust.py` fails otherwise.
+
 ## Reference repos are authoritative
 
 Never invent workarounds for build issues. For infrastructure, bootc,
 systemd, initramfs, OCI composition: copy patterns from
-gnome-build-meta (gitlab.gnome.org/GNOME/gnome-build-meta, branch gnome-50)
+gnome-build-meta (gitlab.gnome.org/GNOME/gnome-build-meta, branch gnome-51)
 and projectbluefin/dakota. For XFCE package specifics: Arch PKGBUILDs and
 gitlab.xfce.org upstream.
 
@@ -50,16 +66,20 @@ Heavy builds should run in CI, not on a laptop.
 - `Justfile` is the single just entry point; ISO recipes live in
   `iso.justfile` via `import`. Never create a second root justfile —
   just ≥1.30 hard-errors on ambiguity and all CI dies.
-- The installer frontend is `org.tunaos.InstallerXfce` from the tuna-os OCI
-  flatpak remote (`https://tunaos.org/flatpak/tuna-os.flatpakrepo`), baked
-  into the ISO only — never into the OS image. Keep
+- The installer frontend is `org.tunaos.InstallerXfce`, built into the ISO
+  only (never into the OS image) from the digest-pinned OCI bundle
+  `ghcr.io/tuna-os/bootc-installer:xfce-x86_64` (Containerfile stage
+  `installer-flatpak`). Never install it from a Flatpak remote: the tuna-os
+  remote is not used. Bump `INSTALLER_OCI_DIGEST` on purpose. Keep
   `install-flatpaks.sh` and `configure-live.sh` referring to the *same* app ID.
 - Plymouth: the gnomeos parent already ships plymouth + GNOME watermark;
   `elements/xfce-linux/plymouth-theme.bst` shadows it (XFCE logo) and must
   keep its `runtime-depends` on the GNOME theme to win the staging order.
-- Renovate handles Actions/containers; `.bst` refs are bumped by
-  `track-bst-sources.yml` (`bst source track`). Junction bumps
-  (freedesktop-sdk, gnome-build-meta) are review-required.
+- Renovate handles Actions/containers; `track-bst-sources.yml`
+  (`bst source track`) bumps local `.bst` refs. Junction bumps
+  (freedesktop-sdk, gnome-build-meta) come from `follow-dakota.yml` and need
+  review. Do not dispatch the `junctions` group of `track-bst-sources.yml`:
+  it moves the junctions off Dakota's pins.
 - Committed binary trees and large generated filemaps (issues #16/#17/#158)
   were dropped from git in the repo-hygiene cleanup:
   `elements/xfce-linux/` now builds all XFCE desktop components directly

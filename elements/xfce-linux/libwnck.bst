@@ -2,7 +2,7 @@ kind: meson
 description: |
   libwnck-3.0, the window-navigator library xfwm4 requires
   (XDT_CHECK_PACKAGE([LIBWNCK], [libwnck-3.0]) in its configure.ac).
-  Neither gnome-build-meta (gnome-50) nor freedesktop-sdk 25.08 ships it.
+  Neither gnome-build-meta (gnome-51) nor freedesktop-sdk 26.08 ships it.
   Built without GObject introspection, startup-notification (not in either
   junction; optional) and the wnck tools, which nothing here uses.
 

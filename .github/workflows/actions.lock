@@ -32,6 +32,8 @@ workflows:
         - 'actions/checkout@v7.0.1'
         - 'github/codeql-action@v4.39.5'
     '.github/workflows/drop-bot-review-requests.yml': []
+    '.github/workflows/estimate-build.yml': []
+    '.github/workflows/follow-dakota.yml': []
     '.github/workflows/image-installer.yml': []
     '.github/workflows/pr-build-changed.yml':
         - 'actions/checkout@v7.0.1'
@@ -43,6 +45,7 @@ workflows:
         - 'actions/checkout@v7.0.1'
     '.github/workflows/rollback-stable.yml':
         - 'actions/checkout@v7.0.1'
+    '.github/workflows/run-report.yml': []
     '.github/workflows/scorecard.yml':
         - 'actions/checkout@v7.0.1'
         - 'github/codeql-action@v4.39.5'

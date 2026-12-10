@@ -1,0 +1,5 @@
+# Generated from tunaos.toml ([[sibling_images]] brussels branding.plymouth).
+[Daemon]
+Theme=bgrt
+ShowDelay=0
+DeviceTimeout=8

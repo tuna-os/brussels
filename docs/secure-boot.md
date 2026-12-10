@@ -167,6 +167,11 @@ because an environment secret has the same name.
 - The same key signs systemd-boot and the kernel. On a machine that gets
   the key bundle, that key is also the platform key. The key has no offline
   root.
+- The key signs the systemd-boot and the kernel that the build gives it.
+  The build takes parts from remote caches that tuna-os does not operate,
+  and BuildStream checks no signature on them. The signature thus does not
+  prove that a boot file came from its pinned source. See "Remote Build
+  Caches" in [`SECURITY.md`](../SECURITY.md).
 
 ## What a test has shown
 

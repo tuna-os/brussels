@@ -1,0 +1,31 @@
+name: Follow Dakota junctions
+
+# Keeps the freedesktop-sdk and gnome-build-meta junctions, their patch
+# queues and the plugin junctions on projectbluefin/dakota's newest green
+# testing build. Junction elements then keep Dakota's cache keys and come
+# from cache.projectbluefin.io (tuna-os/bst-ci#142). Brussels' own
+# gnome-build-meta patches are numbered 0100 and up, so the sync keeps them.
+# The junctions group of track-bst-sources.yml runs on manual dispatch only;
+# do not run it, because it tracks upstream and moves off Dakota's pins.
+
+on:
+  schedule:
+    - cron: '30 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  follow:
+    uses: tuna-os/bst-ci/.github/workflows/follow-junctions.yml@01964b697b221c1d56136d8c308cd435594d1308  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
+    permissions:
+      contents: write
+      pull-requests: write
+    with:
+      base_branch: main
+      files: >-
+        elements/plugins/buildstream-plugins.bst
+        elements/plugins/buildstream-plugins-community.bst
+    secrets:
+      token: ${{ secrets.BOT_TOKEN }}

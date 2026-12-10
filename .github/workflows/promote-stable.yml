@@ -108,17 +108,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh workflow run "Build Brussels (Multi-Runner)" --ref stable
 
-      - name: Wait for stable build and ISO publication
+      - name: Wait for stable build and ISO
         timeout-minutes: 720
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RCLONE_CONFIG_R2_TYPE: s3
-          RCLONE_CONFIG_R2_PROVIDER: Cloudflare
-          RCLONE_CONFIG_R2_REGION: auto
-          RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          RCLONE_CONFIG_R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
           STEPS_HEALTH_OUTPUTS_SHA: ${{ steps.health.outputs.sha }}
         run: |
           set -euo pipefail
@@ -153,7 +146,7 @@ jobs:
           wait_for_run "Build and Publish Brussels Live ISO"
 
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends rclone skopeo
+          sudo apt-get install -y -qq --no-install-recommends skopeo
 
           echo "$GH_TOKEN" | sudo skopeo login ghcr.io --username "github-actions[bot]" --password-stdin
           # brussels is the primary name; xfce-linux is the transition alias
@@ -176,14 +169,6 @@ jobs:
             grep -Eq '^stable-[0-9]{8}$' <<<"$tags" || { echo "::error::GHCR dated stable tag missing on ${name}"; exit 1; }
           done
 
-          prefix="R:${R2_BUCKET}/xfce-linux/stable"
-          tmp=$(mktemp -d)
-          trap 'rm -rf "$tmp"' EXIT
-          rclone lsf "$prefix/" | grep -qx 'xfce-linux-live-latest.iso' || \
-            { echo "::error::stable ISO missing from R2"; exit 1; }
-          rclone lsf "$prefix/" | grep -qx 'xfce-linux-live-latest.iso-CHECKSUM' || \
-            { echo "::error::stable checksum missing from R2"; exit 1; }
-          rclone copyto "$prefix/xfce-linux-live-latest.iso" "$tmp/xfce-linux-live-latest.iso"
-          rclone copyto "$prefix/xfce-linux-live-latest.iso-CHECKSUM" "$tmp/checksum"
-          (cd "$tmp" && sha256sum -c checksum)
-          echo "Stable GHCR tags and R2 ISO/checksum verified for $SHA" >> "$GITHUB_STEP_SUMMARY"
+          # The stable ISO is built and boot-checked by build-iso.yml (waited
+          # for above) and kept as an Actions artifact; nothing goes to R2.
+          echo "Stable GHCR tags and the stable ISO build verified for $SHA" >> "$GITHUB_STEP_SUMMARY"

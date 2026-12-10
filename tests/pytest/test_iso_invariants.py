@@ -42,13 +42,30 @@ def test_live_ready_marker_present():
 
 def test_payload_ref_points_at_our_image():
     ref = (REPO / TARGET / "payload_ref").read_text().strip()
-    assert ref.startswith(f"ghcr.io/tuna-os/{TARGET}:"), ref
+    assert ref.startswith("ghcr.io/tuna-os/brussels:"), ref
 
 
 def test_polkit_action_id_is_shared_constant():
     """All four frontends escalate via the shared action id; renaming it
     breaks every installer at once."""
     assert "org.tunaos.Installer.install" in CONFIGURE_LIVE
+
+
+def test_fisherman_var_tmp_redirect_is_contained():
+    """The shipped installer Flatpak's fisherman predates tuna-os/fisherman#530.
+
+    It bind-mounts the target scratch over the host /var/tmp for the whole
+    install; a PrivateTmp service that starts in that window pins the target
+    and finalize fails with EBUSY (fisherman#505). The E2E wrapper runs the
+    binary in a private mount namespace so the bind is invisible to every
+    other process and disappears with it, like #530 does inside fisherman.
+    """
+    wrapper = (REPO / "scripts/fisherman-install.sh").read_text()
+    assert "unshare --mount --propagation private" in wrapper
+    assert 'unshare --mount --propagation private "${FISHERMAN_CMD[@]}"' in wrapper
+    # An unavailable unshare must fall back to the old host-wide bind, not
+    # silently drop the containment while claiming it.
+    assert "no private mount namespace" in wrapper
 
 
 def test_fisherman_symlink_target():
@@ -74,6 +91,31 @@ def test_single_root_justfile():
     assert (REPO / "Justfile").exists()
     assert not (REPO / "justfile").exists(), "second root justfile reintroduced"
     assert 'import "iso.justfile"' in (REPO / "Justfile").read_text()
+
+
+def test_justfile_directory_paths_resolve():
+    """The dashboard moved to tools/ and `just dashboard` kept launching the
+    old root path, failing silently in a backgrounded process. Every
+    {{justfile_directory()}}/<path> literal must exist in the repository."""
+    # Build outputs a recipe writes itself.
+    generated = {"files/fakecap/fakecap-restore"}
+    sources = [REPO / "Justfile", REPO / "iso.justfile", *sorted((REPO / "just").glob("*.just"))]
+    pattern = re.compile(r'\{\{justfile_directory\(\)\}\}/([^\s"\'`)]+)')
+    missing = []
+    for src in sources:
+        for m in pattern.finditer(src.read_text()):
+            rel = m.group(1)
+            if rel not in generated and not (REPO / rel).exists():
+                missing.append(f"{src.name}: {rel}")
+    assert not missing, f"Justfile paths that do not exist: {missing}"
+
+
+def test_dashboard_defaults_target_this_project():
+    src = (REPO / "tools" / "bst-dashboard.py").read_text()
+    assert "oci/aurora.bst" not in src
+    assert "oci/xfce-linux.bst" in src
+    assert (REPO / "elements" / "oci" / "xfce-linux.bst").exists()
+    assert "dirname(os.path.dirname(os.path.abspath(__file__)))" in src
 
 
 def test_gitignore_does_not_swallow_target_containerfile():
@@ -155,6 +197,37 @@ def test_chained_iso_requires_successful_same_repo_image_build():
     )
 
 
+def test_iso_verify_instructions_pin_the_signing_branch():
+    """The documented identity must name a branch, not only the workflow file.
+
+    A keyless certificate carries the ref the workflow ran from. A pattern
+    that ends at "build-iso.yml@" also accepts a signature made on any other
+    branch, where branch protection does not apply.
+    """
+    readme = (REPO / "README.md").read_text()
+    patterns = re.findall(r"--certificate-identity-regexp '([^']+)'", readme)
+    assert patterns, "README.md documents the ISO verify command"
+    main = "https://github.com/tuna-os/brussels/.github/workflows/build-iso.yml@refs/heads/main"
+    for pattern in patterns:
+        assert re.search(pattern, main), pattern
+        for ref in ("refs/heads/feature", "refs/heads/main-2", "refs/tags/v1", "refs/pull/1/merge"):
+            other = main.rsplit("@", 1)[0] + "@" + ref
+            assert not re.search(pattern, other), f"{pattern} accepts {ref}"
+
+
+def test_qemu_ssh_forwards_bind_loopback():
+    """An empty hostfwd address listens on every interface. A debug ISO has
+    published passwords and root login, and every caller connects to
+    127.0.0.1 anyway."""
+    recipes = "".join(
+        path.read_text()
+        for path in [REPO / "iso.justfile", *sorted((REPO / "just").glob("*.just"))]
+    )
+    forwards = re.findall(r"hostfwd=tcp:([^:]*):", recipes)
+    assert len(forwards) >= 3
+    assert set(forwards) == {"127.0.0.1"}, forwards
+
+
 def test_qemu_serial_readers_use_qemu_privileges():
     """Root QEMU can create 0600 logs; unprivileged grep silently times out."""
     recipes = (REPO / "iso.justfile").read_text()
@@ -220,3 +293,61 @@ def test_live_session_name_comes_from_the_payload_image():
     # A payload with neither session stops the build.
     block = text[text.index('if [ -z "${LIVE_SESSION}" ]; then') :][:300]
     assert "exit 1" in block
+
+
+def test_iso_is_signed_only_from_main():
+    """A manual run on a branch must not sign the ISO (#296)."""
+    workflow = (REPO / ".github/workflows/build-iso.yml").read_text()
+    for name in ("Install cosign", "Sign ISO (cosign keyless)"):
+        step = workflow.split(f"- name: {name}\n", 1)[1].split("- name:", 1)[0]
+        condition = re.search(r"^\s+if: (.*)$", step, re.M)
+        assert condition, f"{name} has no condition"
+        assert "github.ref == 'refs/heads/main'" in condition.group(1), name
+        assert "||" not in condition.group(1), name
+    signing = workflow.split("cosign verify-blob", 1)[1].split("- name:", 1)[0]
+    assert "build-iso\\.yml@refs/heads/main$" in signing
+
+
+def test_iso_workflows_never_use_r2():
+    """No R2 anywhere: ISOs stay in GitHub Actions; user media comes from ghcr.io."""
+    for name in ("build-iso.yml", "promote-stable.yml"):
+        workflow = (REPO / ".github/workflows" / name).read_text()
+        for word in ("rclone", "R2_", "Cloudflare"):
+            assert word not in workflow, f"{name}: {word}"
+
+
+def test_source_tracker_keeps_no_token_in_the_checkout():
+    """track-bst-sources.yml runs `just bst source track`, which mounts the
+    checkout into the privileged bst2 container. A token that
+    actions/checkout stores in .git/config is readable there, so the
+    checkout stores none and the push step authenticates by itself."""
+    workflow = (REPO / ".github" / "workflows" / "track-bst-sources.yml").read_text()
+    checkout = workflow[workflow.index("- name: Checkout"):workflow.index("- name: Setup Just")]
+    assert "persist-credentials: false" in checkout
+    assert "token:" not in checkout
+    track = workflow.index("just bst source track")
+    assert workflow.index("gh auth setup-git") > track
+
+
+def test_container_derives_base_image_from_payload_ref():
+    """brussels#298: the live root must come from the payload's channel, not
+    the Containerfile default (:latest), or a stable ISO boots a nightly
+    kernel and initramfs."""
+    justfile = (REPO / "iso.justfile").read_text()
+    assert re.search(r'^container target payload_ref=""', justfile, re.M)
+    assert re.search(r"just [^\n]*container \{\{target\}\} \"\$\{PAYLOAD_REF\}\"", justfile)
+    assert "BASE_IMAGE='{{payload_ref}}'" in justfile
+
+
+def test_installer_is_built_in_without_a_flatpak_remote():
+    """The installer comes from the digest-pinned OCI bundle, never from the
+    tuna-os Flatpak remote (tunaos.org/flatpak), which TunaOS does not use."""
+    assert re.search(r"ARG INSTALLER_OCI_DIGEST=sha256:[0-9a-f]{64}\n", CONTAINERFILE)
+    assert f"ARG INSTALLER_REF=app/{INSTALLER_APP}/x86_64/master" in CONTAINERFILE
+    assert "flatpak build-import-bundle --oci" in CONTAINERFILE
+    assert "file:///installer-repo" in INSTALL_FLATPAKS
+    assert "flatpak remote-delete --system --force installer-local" in INSTALL_FLATPAKS
+    for path in [REPO / TARGET / "Containerfile", *sorted(q for q in SRC.rglob("*") if q.is_file())]:
+        body = path.read_text(encoding="utf-8", errors="replace")
+        assert "tunaos.org/flatpak" not in body, path
+        assert "tuna-os.flatpakrepo" not in body, path

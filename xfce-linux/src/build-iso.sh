@@ -13,7 +13,13 @@ set -euo pipefail
 BOOT_TAR="${1:?Usage: build-iso.sh <boot-files-tar> <squashfs-img> <output-iso>}"
 SQUASHFS_SRC="${2:?Usage: build-iso.sh <boot-files-tar> <squashfs-img> <output-iso>}"
 OUTPUT_ISO="${3:?Usage: build-iso.sh <boot-files-tar> <squashfs-img> <output-iso>}"
+# The volume label stays XFCE_LINUX_LIVE: the Ventoy dracut module
+# (dracut/95xfce-linux-isofile) looks for it in the initramfs. The boot menu
+# names the image as tunaos.toml does, "<PRETTY_NAME> (live)".
 LABEL="XFCE_LINUX_LIVE"
+BRANDING_ENV="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/files/branding/generated/branding.env"
+# shellcheck source=../../files/branding/generated/branding.env
+. "${BRANDING_ENV}"
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/iso-build.XXXXXX")
 cleanup() {
@@ -74,7 +80,7 @@ default xfce-linux-live.conf
 EOF
 
 cat > "${ESP_STAGING}/loader/entries/xfce-linux-live.conf" << EOF
-title   Brussels Live
+title   ${SIBLING_NAME} (live)
 linux   /images/pxeboot/vmlinuz
 initrd  /images/pxeboot/initrd.img
 options root=live:CDLABEL=${LABEL} rd.live.image rd.live.overlay.overlayfs=1 enforcing=0 quiet console=ttyS0,115200n8 console=ttyAMA0,115200n8
@@ -113,7 +119,7 @@ mkdir -p "${ISO_ROOT}/images/pxeboot" "${ISO_ROOT}/boot/grub"
 cp "${VMLINUZ}" "${ISO_ROOT}/images/pxeboot/vmlinuz"
 cp "${INITRD}"  "${ISO_ROOT}/images/pxeboot/initrd.img"
 cat > "${ISO_ROOT}/boot/grub/loopback.cfg" << EOF
-menuentry "Brussels Live" {
+menuentry "${SIBLING_NAME} (live)" {
     linux /images/pxeboot/vmlinuz root=live:CDLABEL=${LABEL} rd.live.image rd.live.overlay.overlayfs=1 enforcing=0 quiet console=ttyS0,115200n8 console=ttyAMA0,115200n8 rd.xfce.isofile=\${iso_path}
     initrd /images/pxeboot/initrd.img
 }

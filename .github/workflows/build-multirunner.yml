@@ -12,9 +12,10 @@ on:
   # on every commit — the daily schedule is enough. Use workflow_dispatch
   # to build on demand.
   schedule:
-    # Daily at 23:30 UTC (5:00 AM IST) — early morning, 1h before tromso's
-    # slot to reduce org-wide runner contention (#93).
-    - cron: '30 23 * * *'
+    # Daily at 16:00 UTC (21:30 IST). Tromso starts at 00:30 and runs
+    # about 6 hours, ohio starts at 08:00; this slot keeps the three
+    # nightlies from sharing the org's runners (tuna-os/bst-ci#142).
+    - cron: '0 16 * * *'
   workflow_dispatch:
     inputs:
       push_image:
@@ -118,7 +119,7 @@ jobs:
   multirunner:
     needs: gate
     if: needs.gate.outputs.skip != 'true'
-    uses: tuna-os/bst-ci/.github/workflows/multirunner-build.yml@a3face86dff4d4c82260b5bc59b4fa8fb8cfdd1d  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
+    uses: tuna-os/bst-ci/.github/workflows/multirunner-build.yml@ef19ece528e65fb547144b1832718444a68b3b74  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
     permissions:
       contents: read
       packages: write
@@ -139,8 +140,10 @@ jobs:
       #   mozjs             14 min x 2 chunks
       #   cargo-c           13 min x 4 chunks
       #   glycin            13 min x 2 chunks
-      #   samba             12 min x 2 chunks
       #   gdb               11 min x 2 chunks
+      #
+      # samba and qemu were dropped 2026-12-05 with the move to Dakota's
+      # gnome-build-meta 51.1-36, which no longer has either element.
       #
       # mesa's private LLVM is a second full LLVM build that no chunk got far
       # enough to reach; it is here so it is never paid ten times over.
@@ -174,9 +177,7 @@ jobs:
         gnome-build-meta.bst:sdk/mozjs.bst
         freedesktop-sdk.bst:components/cargo-c.bst
         gnome-build-meta.bst:sdk/glycin.bst
-        gnome-build-meta.bst:core-deps/samba.bst
         freedesktop-sdk.bst:components/gdb.bst
-        gnome-build-meta.bst:core-deps/qemu.bst
         gnome-build-meta.bst:core-deps/libvirt.bst
       # That spine is ~14 h of serial work at 2 cores, so core will exhaust its
       # budget for the first few runs. Its CAS is pushed regardless (the push
@@ -194,6 +195,19 @@ jobs:
       # error still fails the chunk, and build_final still has to build the
       # target to completion before anything is published.
       soft_chunk_budget: true
+      # Leave core's CAS objects out of each chunk archive. build_final
+      # restores core first, then the chunks, so the cache is the same, but
+      # it no longer downloads core again inside every chunk tarball. On
+      # tuna-os/ohio run 47541377923, that re-download was 46 of the final
+      # job's 79 minutes (tuna-os/bst-ci#135, tuna-os/bst-ci#152).
+      delta_chunk_archives: true
+      # Plan only the elements that no remote cache in buildstream-ci.conf
+      # has, and give each one a single owner: core builds only what two
+      # chunks share, and every other element goes to the one chunk that
+      # needs it (tuna-os/bst-ci#154, tuna-os/bst-ci#155). On tuna-os/ohio
+      # this cut a green build from 142 min to 67 min (run 47627285247).
+      plan_from_remotes: true
+      plan_strategy: single_owner
 
   # ── Phase 4: Final assembly + push ──────────────────────────────────
   build_final:

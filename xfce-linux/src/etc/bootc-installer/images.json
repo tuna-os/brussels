@@ -1,11 +1,11 @@
 {
-  "default_image": "ghcr.io/tuna-os/xfce-linux:latest",
+  "default_image": "ghcr.io/tuna-os/brussels:latest",
   "fallback_flatpaks": [],
   "images": [
     {
-      "name": "Brussels",
-      "imgref": "ghcr.io/tuna-os/xfce-linux:latest",
-      "desc": "Brussels by TunaOS — experimental Xfce Wayland desktop",
+      "name": "@SIBLING_NAME@",
+      "imgref": "ghcr.io/tuna-os/brussels:latest",
+      "desc": "@SIBLING_DESCRIPTION@",
       "icon": "resource:///org/bootcinstaller/Installer/images/aurora.png",
       "bootloader": "systemd",
       "filesystem": "ext4",

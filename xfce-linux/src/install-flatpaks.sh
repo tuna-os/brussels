@@ -47,15 +47,6 @@ fi
 
 mkdir -p /run/dbus
 dbus-daemon --system --fork --nopidfile
-# Flatpak pulls from the tuna-os OCI remote through flatpak-oci-authenticator,
-# a D-Bus service on the session bus. With no session bus, GDBus tries X11
-# autolaunch and fails: "Cannot autolaunch D-Bus without X11 $DISPLAY".
-# The address goes through a file, not $(...): the forked daemon keeps the
-# command substitution's pipe open, so $(...) would never return.
-dbus-daemon --session --fork --nopidfile --print-address=3 3>/tmp/session-bus-address
-DBUS_SESSION_BUS_ADDRESS="$(head -n1 /tmp/session-bus-address)"
-export DBUS_SESSION_BUS_ADDRESS
-rm -f /tmp/session-bus-address
 sleep 1
 
 # ── Seed flatpak repo from build cache (warm start) ──────────────────────────
@@ -68,16 +59,21 @@ fi
 flatpak remote-add --system --if-not-exists flathub \
     https://dl.flathub.org/repo/flathub.flatpakrepo
 
-# TunaOS XFCE installer frontend (fisherman backend bundled at /app/bin/fisherman).
-# Published on the tuna-os OCI flatpak remote; see INSTALLER-FRONTENDS.md.
-# INSTALLER_CHANNEL is accepted for CLI compat but both channels currently
-# resolve to the single master branch on the tuna-os remote.
-flatpak remote-add --system --if-not-exists tuna-os \
-    https://tunaos.org/flatpak/tuna-os.flatpakrepo
-
+# TunaOS installer frontend (fisherman backend bundled at /app/bin/fisherman),
+# built into the ISO from the digest-pinned OCI bundle (Containerfile, stage
+# installer-flatpak); see INSTALLER-FRONTENDS.md. No Flatpak remote of TunaOS
+# is used: the tuna-os remote is deleted in case an older build cache still
+# names it, and the local remote exists only for this install, so neither the
+# live system nor an installed target carries a remote pointing at the build.
+# INSTALLER_CHANNEL is accepted for CLI compat; the digest pin is the channel.
 INSTALLER_APP_ID="org.tunaos.InstallerXfce"
-flatpak install --system --noninteractive tuna-os "${INSTALLER_APP_ID}" || \
-    flatpak update --system --noninteractive "${INSTALLER_APP_ID}"
+flatpak remote-delete --system --force tuna-os 2>/dev/null || true
+flatpak remote-add --system --if-not-exists --no-gpg-verify installer-local \
+    file:///installer-repo
+flatpak install --system --noninteractive --reinstall --no-related \
+    installer-local "${INSTALLER_APP_ID}"
+flatpak remote-delete --system --force installer-local
+flatpak info --system "${INSTALLER_APP_ID}" >/dev/null
 
 flatpak override --system --filesystem=/etc:ro "${INSTALLER_APP_ID}"
 

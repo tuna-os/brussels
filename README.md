@@ -29,10 +29,6 @@ Never post account credentials or API keys in issues or pull requests.
 
 ## Quick Start
 
-> **Not published yet:** `ghcr.io/tuna-os/brussels` has no public image yet.
-> Until it has, use the earlier name `ghcr.io/tuna-os/xfce-linux` with the
-> same tags. It gets the same image.
-
 ```bash
 # Pull the image
 podman pull ghcr.io/tuna-os/brussels:latest
@@ -71,12 +67,12 @@ podman pull ghcr.io/tuna-os/brussels:stable
 sudo bootc switch ghcr.io/tuna-os/brussels:stable
 ```
 
-The stable live ISO and checksum go under
-`https://pub-<configured-r2-domain>/xfce-linux/stable/`. Their names are
-`xfce-linux-live-latest.iso` and `xfce-linux-live-latest.iso-CHECKSUM`.
-Only a manual dispatch of `build-iso.yml` on `stable` with
-`skip_upload=false` uploads them. The scheduled builds do not. The promotion
-workflow verifies both objects before it marks the release as ready.
+Nothing goes to R2. `build-iso.yml` builds and boot-checks the live ISO and
+keeps it, with its checksum, as a GitHub Actions artifact. A manual dispatch
+on `main` with `sign=true` also signs it. User media moves to ghcr.io the
+TunaOS way ([tunaOS ADR 0018](https://github.com/tuna-os/tunaOS/blob/main/docs/adr/0018-image-installer-suite-and-fisherman-retirement.md)).
+It is the signed installer image `ghcr.io/tuna-os/brussels-installer`. The
+browser builder and Escape Hatch fetch and write it.
 
 ## Verifying Signatures
 
@@ -88,18 +84,25 @@ cosign verify ghcr.io/tuna-os/brussels:latest \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
+The identity ends in `@refs/heads/main` on purpose. A signature from the same
+workflow on another branch does not pass this check.
+
 Images from before this change have no signature, and the command fails for
 them. See [`docs/signing.md`](docs/signing.md) for `:stable`, the variants,
 and the limits. `bootc` does not enforce this signature.
 
-**Live ISO signatures** (`.sig` and `.cert` files accompany each dated ISO,
-such as `xfce-linux-live-<date>-<sha>.iso.sig`):
+**Live ISO signatures.** Only a manual dispatch of `build-iso.yml` on `main`
+with `sign=true` signs the ISO. That run keeps two Actions artifacts. The
+artifact `xfce-linux-live-<date>-<sha>.iso` holds `xfce-linux-live.iso`. The
+artifact `signature-xfce-linux-live-<date>-<sha>.iso` holds
+`xfce-linux-live.iso.sig` and `xfce-linux-live.iso.cert`. Put the three files
+in one directory, then run:
 
 ```bash
-cosign verify-blob xfce-linux-live-<date>-<sha>.iso \
-  --certificate xfce-linux-live-<date>-<sha>.iso.cert \
-  --signature xfce-linux-live-<date>-<sha>.iso.sig \
-  --certificate-identity-regexp '^https://github\.com/tuna-os/(brussels|xfce-linux)/\.github/workflows/build-iso\.yml@' \
+cosign verify-blob xfce-linux-live.iso \
+  --certificate xfce-linux-live.iso.cert \
+  --signature xfce-linux-live.iso.sig \
+  --certificate-identity-regexp '^https://github\.com/tuna-os/(brussels|xfce-linux)/\.github/workflows/build-iso\.yml@refs/heads/main$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 

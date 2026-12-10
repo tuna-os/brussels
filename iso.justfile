@@ -40,11 +40,17 @@ build-bg target:
     echo "Build PID $! — tailing log (Ctrl-C is safe, build continues)"
     tail -f "${LOG}"
 
-container target:
+# payload_ref, when set, is the live session's base image (brussels#298): the
+# live root, kernel and initramfs then come from the same channel as the
+# embedded payload. Empty falls back to the Containerfile's BASE_IMAGE default.
+container target payload_ref="":
     #!/usr/bin/bash
     set -euo pipefail
     # Pre-squash base image to avoid disk explosion during multi-layer pulls
-    BASE_IMAGE=$(grep '^ARG BASE_IMAGE=' ./{{target}}/Containerfile | cut -d= -f2)
+    BASE_IMAGE='{{payload_ref}}'
+    if [[ -z "${BASE_IMAGE}" ]]; then
+        BASE_IMAGE=$(grep '^ARG BASE_IMAGE=' ./{{target}}/Containerfile | cut -d= -f2)
+    fi
     echo "Squashing base image: ${BASE_IMAGE}"
     SQUASH_CTR=$(sudo buildah from --pull-never "${BASE_IMAGE}" 2>/dev/null || sudo buildah from "${BASE_IMAGE}")
     sudo buildah commit --squash "${SQUASH_CTR}" oci-archive:/tmp/squashed-base.oci:"${BASE_IMAGE}"
@@ -56,6 +62,7 @@ container target:
         --build-arg BASE_IMAGE="${BASE_IMAGE}" \
         --build-arg DEBUG={{debug}} \
         --build-arg INSTALLER_CHANNEL={{installer_channel}} \
+        --build-context branding=./files/branding/generated \
         -t {{target}}-installer ./{{target}}
 
 # Build the Debian-based ISO assembly container for the given target.
@@ -77,7 +84,7 @@ iso-sd-boot target:
     # Read payload ref from file (defaults to localhost/<target>:latest if missing)
     PAYLOAD_REF="$(cat '{{target}}/payload_ref' 2>/dev/null | tr -d '[:space:]' || echo "localhost/{{target}}:latest")"
 
-    just debug={{debug}} installer_channel={{installer_channel}} container {{target}}
+    just debug={{debug}} installer_channel={{installer_channel}} container {{target}} "${PAYLOAD_REF}"
     mkdir -p {{output_dir}}
     OUTPUT_DIR=$(realpath "{{output_dir}}")
 
@@ -191,7 +198,7 @@ boot-iso-serial target:
         -drive if=none,id=live-disk,file="${ISO}",media=cdrom,format=raw,readonly=on \
         -device virtio-scsi-pci,id=scsi \
         -device scsi-cd,drive=live-disk \
-        -net nic,model=virtio -net user,hostfwd=tcp::2222-:22 \
+        -net nic,model=virtio -net user,hostfwd=tcp:127.0.0.1:2222-:22 \
         -serial mon:stdio \
         -display none \
         -no-reboot
@@ -360,7 +367,7 @@ luks-boot-qemu-live target:
         -device virtio-blk-pci,drive=disk \
         -drive "if=none,id=scratch,file={{luks-scratch-disk}},format=raw,cache=unsafe" \
         -device virtio-blk-pci,drive=scratch \
-        -netdev "user,id=net0,hostfwd=tcp::{{luks-qemu-ssh-port}}-:22" \
+        -netdev "user,id=net0,hostfwd=tcp:127.0.0.1:{{luks-qemu-ssh-port}}-:22" \
         -device virtio-net-pci,netdev=net0 \
         -monitor "unix:{{luks-qemu-monitor-live}},server,nowait" \
         -serial "file:{{luks-qemu-serial-live}}" \
@@ -541,6 +548,16 @@ plain-wait-boot target:
         fi
         if grep -qE "Started gdm\.service|Started GNOME Display Manager|Started gnome-initial-setup" <<<"$FLAT"; then
             echo "Installed system booted successfully"
+            # The branding contract (tunaos.toml, xfce-linux/branding.bst) prints
+            # its verdict at boot. A FAIL fails the test. An image built before
+            # the contract prints none (PRs install the published image), so a
+            # missing verdict is reported; build-iso.yml blocks on it.
+            VERDICT="$(grep -aoE 'TUNAOS_BRANDING_(OK|FAIL)[^ ]*( [a-z_]+=[^ ]+)*' <<<"$FLAT" | tail -1 || true)"
+            echo "branding: ${VERDICT:-absent}"
+            if [[ "$VERDICT" == TUNAOS_BRANDING_FAIL* ]]; then
+                echo "ERROR: the installed system does not show the brand tunaos.toml gives it"
+                exit 1
+            fi
             sudo python3 "{{target}}/src/luks-unlock.py" wait-live \
                 "{{plain-qemu-monitor-installed}}" "/tmp/plain-screenshot-final.ppm" || true
             bash "{{target}}/src/show-screenshot.sh" /tmp/plain-screenshot-final.ppm "Installed boot (plain)" || true

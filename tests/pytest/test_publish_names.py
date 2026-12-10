@@ -88,15 +88,21 @@ def test_stable_promotion_and_rollback_cover_both_names():
 
 
 def test_os_release_identity():
+    """The image's os-release names Brussels, not GNOME OS.
+
+    The branding keys are rendered from tunaos.toml (files/branding/generated/);
+    the element adds the base as ID_LIKE, as Ohio does on the same base.
+    """
     fields = dict(
         line.split("=", 1)
-        for line in (REPO / "files" / "etc" / "os-release").read_text().splitlines()
-        if "=" in line
+        for line in (REPO / "files/branding/generated/os-release").read_text().splitlines()
+        if "=" in line and not line.startswith("#")
     )
-    assert fields["NAME"] == '"Brussels"'
-    assert fields["ID"] == "brussels"
-    assert fields["ID_LIKE"] == "fedora"
-    assert "tuna-os/brussels" in fields["HOME_URL"]
+    assert fields["NAME"] == fields["PRETTY_NAME"] == '"Brussels"'
+    assert fields["ID"] == '"brussels"'
+    assert fields["DEFAULT_HOSTNAME"] == '"brussels"'
+    element = (REPO / "elements/oci/os-release.bst").read_text()
+    assert "ID_LIKE=org.gnome.os" in element
 
 
 def fake_skopeo(tmp_path, alias_digest):

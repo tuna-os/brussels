@@ -13,10 +13,6 @@ each tag to `ghcr.io/tuna-os/xfce-linux` on the registry and compares the two
 digests. The earlier name is thus an alias of the same image, not a second
 build. The build fails if the two names differ.
 
-> **Not published yet:** `ghcr.io/tuna-os/brussels` has no public image yet.
-> Until it has, use the earlier name `ghcr.io/tuna-os/xfce-linux` with the
-> same tags. It gets the same image.
-
 Move to the new name when it is convenient:
 
 ```bash
@@ -68,7 +64,7 @@ updates. A system that still tracks it must run `bootc switch` one time.
 | Element paths `elements/xfce-linux/`, `oci/xfce-linux.bst` | same | kept |
 | CAS cache artifacts `cache-xfce-linux-*` | same | kept |
 | ISO directory `xfce-linux/`, `just … xfce-linux` | same | kept |
-| ISO file names `xfce-linux-live-*.iso`, R2 path `xfce-linux/` | same | kept; download pages link to them |
+| ISO file names `xfce-linux-live-*.iso` | same | kept; the ISO is an Actions artifact, not uploaded to R2 |
 | ISO volume label `XFCE_LINUX_LIVE`, serial markers `XFCE_LINUX_*` | same | kept; the boot gates and the Ventoy module read them |
 
 The BuildStream names stay because a change to `name:` in `project.conf`
@@ -80,21 +76,19 @@ later in one planned step, together with the download pages.
 
 ### os-release
 
-`files/etc/os-release` has the Brussels identity. The image does not install
-that file at this time. The published image has the os-release of the
-parent layer, which is GNOME OS. Thus no system in use matches on
-`ID=xfce-linux`, and the change of `ID` to `brussels` breaks nothing. When a
-later change installs the file, `DEFAULT_HOSTNAME=brussels` applies only to
-a system that has no static hostname.
+The image installs the os-release that `scripts/render-branding.sh`
+renders from `tunaos.toml` (see [the brand page](branding.md)). Before this, the
+published image had the os-release of the parent layer, which is GNOME OS
+(`ID=org.gnome.os`). The new file has `ID=brussels` and
+`ID_LIKE=org.gnome.os`, as Ohio has on the same base.
+`DEFAULT_HOSTNAME=brussels` applies only to a system that has no static
+hostname.
 
 ### Installer media
 
-The live ISO and its installer continue to install from
-`ghcr.io/tuna-os/xfce-linux` until the first image is public at the new
-name. Then one change moves `xfce-linux/payload_ref`, the `BASE_IMAGE`
-default in `xfce-linux/Containerfile`, and the installer `imgref` values to
-`ghcr.io/tuna-os/brussels`. A system that the ISO installs before that
-change tracks the alias and updates in the usual way.
+The live ISO and its installer install from `ghcr.io/tuna-os/brussels`. A
+system from an earlier ISO tracks the `xfce-linux` alias and updates in the
+usual way.
 
 ## Signatures
 

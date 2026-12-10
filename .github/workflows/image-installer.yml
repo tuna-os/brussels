@@ -47,10 +47,10 @@ jobs:
       actions: read
     # tuna-os/tunaOS#4962. `tunaos_ref` must be the same commit as this line:
     # the called workflow checks out its own scripts by that input.
-    uses: tuna-os/tunaOS/.github/workflows/image-installer.yml@c1f1b08c71df9b80822884317c3ce05e4a8658a9
+    uses: tuna-os/tunaOS/.github/workflows/image-installer.yml@9a33f2ce98c9660628a43c5bbf5d5212682f0f3e
     with:
       cell: brussels:xfce
-      tunaos_ref: c1f1b08c71df9b80822884317c3ce05e4a8658a9
+      tunaos_ref: 9a33f2ce98c9660628a43c5bbf5d5212682f0f3e
       dest: ghcr.io/tuna-os/brussels-installer
       candidate: ${{ inputs.candidate }}
       publish: ${{ inputs.publish }}
