@@ -7,9 +7,12 @@
  * Reads a TSV manifest (path\tcomponent\tinterval) and calls lsetxattr
  * on each file under <rootfs>.  Skips missing files silently.
  *
- * This is the interim workaround while chunkah uses raw Linux syscalls
- * for xattr reads (bypassing libc / LD_PRELOAD).  Once coreos/chunkah#113
- * lands, fakecap.so LD_PRELOAD alone will be sufficient.
+ * Physical xattr injection for BST images.
+ * chunkah uses rustix raw syscalls for xattr reads (bypassing libc / LD_PRELOAD),
+ * so xattrs must be physically applied before chunkah runs.
+ * coreos/chunkah#113 is closed — the resolution is this overlay approach,
+ * not a libc fallback. Used by `just chunkify` for local dev; CI uses
+ * the bootc-build/chunka action (inject-xattrs.py) instead.
  *
  * Copyright (c) 2025  contributors
  * SPDX-License-Identifier: MIT
@@ -64,7 +67,13 @@ int main(int argc, char *argv[]) {
         int r = lsetxattr(fullpath, "user.component",
                           component, strlen(component), 0);
         if (r < 0) {
-            if (errno == ENOENT) { n_skip++; continue; }
+            /* ENOENT: file absent in this image variant — expected, skip.
+             * EPERM/ENOTSUP/EOPNOTSUPP: symlinks and some special files do
+             * not support user.* xattrs on Linux — expected, skip. */
+            if (errno == ENOENT   ||
+                errno == EPERM    ||
+                errno == ENOTSUP  ||
+                errno == EOPNOTSUPP) { n_skip++; continue; }
             n_err++;
             continue;
         }
@@ -78,5 +87,5 @@ int main(int argc, char *argv[]) {
     fprintf(stderr,
             "fakecap-restore: %zu xattrs set, %zu files skipped, %zu errors\n",
             n_set, n_skip, n_err);
-    return 0;
+    return n_err > 0 ? 1 : 0;
 }

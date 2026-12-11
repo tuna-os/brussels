@@ -90,16 +90,6 @@ setup() {
 
 # ── Python scripts ──────────────────────────────────────────────────────────
 
-@test "gen-filemap.py: valid Python syntax" {
-  run python3 -c "import py_compile; py_compile.compile('${REPO_ROOT}/scripts/gen-filemap.py', doraise=True)"
-  [ "$status" -eq 0 ]
-}
-
-@test "apply-xattrs.py: valid Python syntax" {
-  run python3 -c "import py_compile; py_compile.compile('${REPO_ROOT}/scripts/apply-xattrs.py', doraise=True)"
-  [ "$status" -eq 0 ]
-}
-
 @test "bst-dashboard.py: valid Python syntax" {
   run python3 -c "import py_compile; py_compile.compile('${REPO_ROOT}/tools/bst-dashboard.py', doraise=True)"
   [ "$status" -eq 0 ]

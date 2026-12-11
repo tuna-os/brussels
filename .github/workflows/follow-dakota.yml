@@ -5,6 +5,9 @@ name: Follow Dakota junctions
 # testing build. Junction elements then keep Dakota's cache keys and come
 # from cache.projectbluefin.io (tuna-os/bst-ci#142). Brussels' own
 # gnome-build-meta patches are numbered 0100 and up, so the sync keeps them.
+# It also keeps the Chunkah ownership plugin, its metadata tool and
+# fakecap-restore.c (which bst-ci's chunkify.sh compiles) identical to
+# Dakota's (docs/chunkah-ownership.md).
 # The junctions group of track-bst-sources.yml runs on manual dispatch only;
 # do not run it, because it tracks upstream and moves off Dakota's pins.
 
@@ -27,5 +30,9 @@ jobs:
       files: >-
         elements/plugins/buildstream-plugins.bst
         elements/plugins/buildstream-plugins-community.bst
+        plugins/chunkah-ownership.py
+        plugins/chunkah-ownership.yaml
+        scripts/ownership_metadata.py
+        files/fakecap/fakecap-restore.c
     secrets:
       token: ${{ secrets.BOT_TOKEN }}
