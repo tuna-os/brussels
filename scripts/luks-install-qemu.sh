@@ -5,8 +5,8 @@
 
 set -euo pipefail
 
-if [[ $# -lt 5 ]]; then
-	echo "Usage: $0 <target> <luks_passphrase> <ssh_port> <monitor_live_socket> <fisher_repo>" >&2
+if [[ $# -lt 4 ]]; then
+	echo "Usage: $0 <target> <luks_passphrase> <ssh_port> <monitor_live_socket>" >&2
 	exit 1
 fi
 
@@ -14,24 +14,12 @@ TARGET="$1"
 PASSPHRASE="$2"
 SSH_PORT="$3"
 MONITOR_LIVE="$4"
-FISHER_REPO="$5"
 
 DISK="/dev/vda"
-PAYLOAD_IMAGE=$(cat "${TARGET}/payload_ref" | tr -d '[:space:]')
 
 # Source shared library
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/lib-install-qemu.sh"
-
-# Read target overrides
-COMPOSEFS_BACKEND=$(cat "${TARGET}/composefs" 2>/dev/null | tr -d '[:space:]' || echo "true")
-BOOTLOADER=$(cat "${TARGET}/bootloader" 2>/dev/null | tr -d '[:space:]' || echo "systemd")
-
-# Normalise "grub" → "grub2" for fisherman's recipe validator.
-if [[ "${BOOTLOADER}" == "grub" ]]; then BOOTLOADER="grub2"; fi
-
-# Determine target filesystem
-FILESYSTEM="btrfs"
 
 # Resolve install image (offline or network)
 INSTALL_IMAGE=$(lib_resolve_install_image)
@@ -43,17 +31,10 @@ lib_mount_scratch_disk
 RECIPE_TMP=$(mktemp /tmp/luks-recipe-XXXXXX.json)
 trap 'rm -f "${RECIPE_TMP}"' EXIT
 
-if [[ "${COMPOSEFS_BACKEND}" == "true" ]]; then
-	# Composefs path (dakota): install from the embedded media OCI layout.
-	printf '{\n  "disk": "%s",\n  "filesystem": "%s",\n  "image": "%s",\n  "composeFsBackend": true,\n  "bootloader": "%s",\n  "hostname": "xfce-linux-luks-test",\n  "encryption": {"type": "luks-passphrase", "passphrase": "%s"},\n  "flatpaks": []\n}\n' \
-		"${DISK}" "${FILESYSTEM}" "${INSTALL_IMAGE}" "${BOOTLOADER}" "${PASSPHRASE}" >"${RECIPE_TMP}"
-else
-	# Ostree path (stable, lts): bootcDirect — fisherman runs bootc natively.
-	# An empty image selects the source bound in media-input.json;
-	# targetImgref must equal its day-2 update ref.
-	printf '{\n  "disk": "%s",\n  "filesystem": "%s",\n  "image": "",\n  "targetImgref": "%s",\n  "composeFsBackend": false,\n  "bootloader": "%s",\n  "hostname": "xfce-linux-luks-test",\n  "encryption": {"type": "luks-passphrase", "passphrase": "%s"},\n  "flatpaks": []\n}\n' \
-		"${DISK}" "${FILESYSTEM}" "${PAYLOAD_IMAGE}" "${BOOTLOADER}" "${PASSPHRASE}" >"${RECIPE_TMP}"
-fi
+ENCRYPTION=$(jq -nc --arg p "${PASSPHRASE}" '{type: "luks-passphrase", passphrase: $p}')
+# Backend, bootloader, filesystem and target ref come from the config shipped
+# on the ISO (/etc/bootc-installer); only disk, hostname and encryption are set here.
+lib_build_recipe "${RECIPE_TMP}" "xfce-linux-luks-test" "${ENCRYPTION}" "${INSTALL_IMAGE}"
 
 # Execute install
 lib_execute_install "${RECIPE_TMP}" "/tmp/luks-recipe.json"
