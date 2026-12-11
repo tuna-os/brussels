@@ -34,13 +34,19 @@ elements/**  ──►  Build Brussels (Multi-Runner)  ──►  ghcr.io/tuna-o
 The plan, core, and parallel dependency chunks (steps 1-3) use the shared
 [tuna-os/bst-ci](https://github.com/tuna-os/bst-ci) reusable workflow. Each
 BuildStream desktop repository uses this workflow, with different image names,
-targets, and chunk counts. On main and stable, the local `build_final` job
-(step 4) pushes the image. The `sign_final` job then signs the digest under
+targets, and chunk counts.
+
+On main and stable, the local `build_final` job
+(step 4) stages the unsigned image. The `secure_boot_sign` job adds the
+Secure Boot layer. It is the only job with the key (see
+[`secure-boot.md`](secure-boot.md)). The `publish` job pushes the image.
+
+The `sign_final` job then signs the digest under
 each name with cosign and no key, and checks the result. `sign_final` has the
 only `id-token` permission, and it runs no repository code. See
 [`signing.md`](signing.md).
 
-`build_final` pushes the image as `ghcr.io/tuna-os/brussels` (`PUBLISH_NAME`).
+`publish` pushes the image as `ghcr.io/tuna-os/brussels` (`PUBLISH_NAME`).
 It then runs `scripts/publish-alias.sh`, which copies each tag to
 `ghcr.io/tuna-os/xfce-linux` (`ALIAS_NAMES`) with
 `skopeo copy --preserve-digests` and compares the two digests on the
@@ -70,7 +76,11 @@ splits it:
    skips a chunk when GHCR already has its exact cache key.
 4. **build_final** — merges all chunk CAS tarballs, builds the final target,
    `just export` (squash + OCI labels + chunkify), `just lint`
-   (`bootc container lint`), pushes `latest` + date + sha tags (main only).
+   (`bootc container lint`). It stages the unsigned image by digest (main
+   only).
+   **secure_boot_sign** adds the Secure Boot layer. **publish** checks it.
+   It then lays the variants over it. It pushes `latest` + date + sha tags
+   (main only).
 
 BuildStream settings CI uses live in the checked-in `buildstream-ci.conf`.
 

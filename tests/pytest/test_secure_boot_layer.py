@@ -33,25 +33,28 @@ SNAKEOIL = "tests/fixtures/secure-boot/gnome-build-meta-snakeoil-vendor.crt"
 SHA = re.compile(r"[0-9a-f]{40}")
 
 
-def _steps():
-    return yaml.safe_load(CALLEE.read_text())["jobs"]["build_final"]["steps"]
+def _jobs():
+    return yaml.safe_load(CALLEE.read_text())["jobs"]
+
+
+def _steps(job="publish"):
+    return _jobs()[job]["steps"]
 
 
 def _index(steps, name):
     return next(i for i, step in enumerate(steps) if step.get("name") == name)
 
 
-def test_only_one_step_gets_the_key_and_only_on_the_publish_path():
-    steps = _steps()
+def test_only_one_step_gets_the_key_and_only_in_the_signing_job():
+    # Since #352 the key is in a job of its own (secure_boot_sign). It runs
+    # no code of this repository; build_final and publish never see it.
+    for job in ("build_final", "publish"):
+        assert not any(name in str(_jobs()[job]) for name in SECRETS), job
+        assert "environment" not in _jobs()[job], job
+    steps = _steps("secure_boot_sign")
     holders = [step for step in steps if any(f"secrets.{name}" in str(step.get("env", {})) for name in SECRETS)]
     assert [step["name"] for step in holders] == ["Add the Secure Boot layer"]
-    for name in (
-        "Checkout the Secure Boot tooling",
-        "Add the Secure Boot layer",
-        "Verify the Secure Boot layer",
-    ):
-        condition = steps[_index(steps, name)]["if"]
-        assert PUBLISH in condition, name
+    assert PUBLISH in steps[_index(steps, "Checkout the Secure Boot tooling")]["if"]
     # No other workflow file reads the secrets.
     for path in WORKFLOWS.glob("*.y*ml"):
         if path.name != CALLEE.name:
@@ -59,13 +62,25 @@ def test_only_one_step_gets_the_key_and_only_on_the_publish_path():
 
 
 def test_the_layer_goes_on_after_the_export_and_before_the_push():
-    steps = _steps()
+    jobs = _jobs()
+    assert jobs["secure_boot_sign"]["needs"] == "build_final"
+    assert set(jobs["publish"]["needs"]) == {"build_final", "secure_boot_sign"}
+    assert jobs["sign_final"]["needs"] == "publish"
+    build = _steps("build_final")
+    assert _index(build, "Export OCI image") < _index(build, "Stage the unsigned image")
+    sign_steps = _steps("secure_boot_sign")
+    assert [step.get("name") for step in sign_steps] == [
+        "Checkout the Secure Boot tooling",
+        "Pull the unsigned image",
+        "Add the Secure Boot layer",
+        "Push the signed image",
+    ]
+    publish = _steps()
     order = [
-        _index(steps, name)
+        _index(publish, name)
         for name in (
-            "Export OCI image",
+            "Pull the signed image",
             "Checkout the Secure Boot tooling",
-            "Add the Secure Boot layer",
             "Verify the Secure Boot layer",
             "Build + lint variant images",
             "Verify the Secure Boot layer of the variant images",
@@ -74,16 +89,17 @@ def test_the_layer_goes_on_after_the_export_and_before_the_push():
         )
     ]
     assert order == sorted(order)
-    sign = steps[_index(steps, "Add the Secure Boot layer")]["run"]
-    verify = steps[_index(steps, "Verify the Secure Boot layer")]
-    assert "image/sign-image.sh" in sign and "localhost/${IMAGE_REF}" in sign
+    sign_step = sign_steps[_index(sign_steps, "Add the Secure Boot layer")]
+    sign = sign_step["run"]
+    verify = publish[_index(publish, "Verify the Secure Boot layer")]
+    assert "image/sign-image.sh" in sign and "localhost/secure-boot-signing:latest" in sign
     # A missing key must stop the publish; nothing may swallow the failure.
-    assert "||" not in sign and "continue-on-error" not in str(steps[_index(steps, "Add the Secure Boot layer")])
+    assert "||" not in sign and "continue-on-error" not in str(sign_step)
     assert "image/verify-image.sh" in verify["run"]
     assert "TUNAOS_SB" not in str(verify.get("env", {})) and "||" not in verify["run"]
     # The public test signature of gnome-build-meta must not ship, in the
     # base image or in a variant.
-    variants = steps[_index(steps, "Verify the Secure Boot layer of the variant images")]
+    variants = publish[_index(publish, "Verify the Secure Boot layer of the variant images")]
     assert PUBLISH in variants["if"]
     for step in (verify, variants):
         assert f"--reject-cert {SNAKEOIL}" in step["run"]
@@ -92,22 +108,26 @@ def test_the_layer_goes_on_after_the_export_and_before_the_push():
 
 
 def test_the_tooling_checkout_is_pinned_and_keeps_no_credentials():
-    steps = _steps()
-    checkout = steps[_index(steps, "Checkout the Secure Boot tooling")]["with"]
-    assert checkout["repository"] == "tuna-os/tunaOS"
-    assert SHA.fullmatch(checkout["ref"])
-    assert checkout["persist-credentials"] is False
-    # secureboot.py loads scripts/lib/tunaos_config.py from the same checkout.
-    assert checkout["sparse-checkout"].split() == [
-        "installer-medium/secure-boot",
-        "scripts/lib",
-    ]
+    for job in ("secure_boot_sign", "publish"):
+        steps = _steps(job)
+        checkout = steps[_index(steps, "Checkout the Secure Boot tooling")]["with"]
+        assert checkout["repository"] == "tuna-os/tunaOS"
+        assert SHA.fullmatch(checkout["ref"])
+        assert checkout["persist-credentials"] is False
+        # secureboot.py loads scripts/lib/tunaos_config.py from the same checkout.
+        assert checkout["sparse-checkout"].split() == [
+            "installer-medium/secure-boot",
+            "scripts/lib",
+        ]
+    # One pin for both jobs.
+    refs = {_steps(j)[_index(_steps(j), "Checkout the Secure Boot tooling")]["with"]["ref"] for j in ("secure_boot_sign", "publish")}
+    assert len(refs) == 1
 
 
 def test_the_build_job_has_no_token_that_can_sign_a_release():
     # sign_final holds the OIDC grant of cosign; this job must not gain one.
-    job = yaml.safe_load(CALLEE.read_text())["jobs"]["build_final"]
-    assert "id-token" not in job["permissions"]
+    for name in ("build_final", "secure_boot_sign", "publish"):
+        assert "id-token" not in _jobs()[name]["permissions"], name
 
 
 def test_installer_workflow_calls_tunaos_at_one_pinned_commit_and_does_not_publish_by_default():

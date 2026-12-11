@@ -7,3 +7,4 @@ docs/ci-and-iso-pipeline.md :: scripts/ci-build-matrix.py :: lives in tuna-os/bs
 docs/ci-and-iso-pipeline.md :: scripts/cas_bootstrap.py :: lives in tuna-os/bst-ci; the just recipe downloads it at a pinned commit
 docs/ci-and-iso-pipeline.md :: xfce-linux/xfce4-screensaver.bst :: element path relative to elements/ (elements/xfce-linux/xfce4-screensaver.bst)
 docs/ci-and-iso-pipeline.md :: docs/ci-troubleshooting/failure-catalog.md :: path inside the tuna-os/tunaos repository (linked by URL)
+docs/retro.md :: docs/images/retro/ :: output directory the maintainer creates when adding the first picture

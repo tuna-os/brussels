@@ -41,7 +41,7 @@ def test_publish_name_and_alias():
 
 
 def test_alias_step_is_a_gate():
-    steps = yaml.safe_load(MULTIRUNNER)["jobs"]["build_final"]["steps"]
+    steps = yaml.safe_load(MULTIRUNNER)["jobs"]["publish"]["steps"]
     alias = next(s for s in steps if s.get("id") == "alias")
     assert not alias.get("continue-on-error")
     assert "|| echo" not in alias["run"]
@@ -58,7 +58,7 @@ def test_each_name_is_signed():
     assert "for name in ${PUBLISH_NAME} ${ALIAS_NAMES}" in sign["run"]
     assert "for ref in ${VARIANT_REFS}" in sign["run"]
     assert "if" not in sign and not sign.get("continue-on-error")
-    outputs = jobs["build_final"]["outputs"]
+    outputs = jobs["publish"]["outputs"]
     assert outputs["digest"] == "${{ steps.push.outputs.digest }}"
     assert outputs["variant_refs"] == "${{ steps.push_variants.outputs.refs }}"
 
@@ -159,7 +159,7 @@ def test_alias_script_rejects_primary_as_alias(tmp_path):
 
 def test_publish_digest_comes_from_the_registry():
     """`podman inspect` reports a digest the registry does not have (#308)."""
-    steps = yaml.safe_load(MULTIRUNNER)["jobs"]["build_final"]["steps"]
+    steps = yaml.safe_load(MULTIRUNNER)["jobs"]["publish"]["steps"]
     for step_id in ("push", "push_variants"):
         run = next(s for s in steps if s.get("id") == step_id)["run"]
         assert "--digestfile" in run, step_id
