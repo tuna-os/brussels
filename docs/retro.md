@@ -39,11 +39,13 @@ risks. The decision was to remove them:
 These items remain open:
 
 - The GTK, xfwm4, and notification themes still come from the Chicago95
-  source tree. We removed the Windows flag, Internet Explorer, and wordmark
-  images. Their widget style is the classic look itself. Nobody has reviewed
-  whether that style needs a new design. The owner can ask for one.
-- Nobody has built the image since this change. The package stays private
-  until that build passes and someone looks at the pictures.
+  source tree. We removed the Windows flag, Internet Explorer, hourglass,
+  and wordmark images, and we updated `index.theme` to use `Adwaita`. Their
+  widget style is the classic look itself. Nobody has reviewed whether that
+  style needs a new design. The owner can ask for one.
+- The CI build of `brussels-retro` has passed, but nobody has made or reviewed
+  new pictures yet. Do not promote the package until someone looks at the
+  pictures and the owner deletes the old `brussels-winblues` package.
 
 ## How to make the pictures
 
@@ -92,10 +94,13 @@ that change.
 The build of `theme.bst` stops if one of these is present:
 
 - Any icon theme, cursor theme, sound, font, or boot splash theme.
-- The theme's `misc/` folder and start-button images, the `branding_W95`
-  images, the flag and Internet Explorer badges, and the busy animation.
-  They show Microsoft marks.
-- Any text in the installed theme that still names it Chicago95.
+- The theme's `misc/` folder, start-button images, and `branding_*` sidebar
+  images.
+- The flag, Internet Explorer, and C95 badges, the `hglass_f*` and `Wait.png`
+  hourglass images, and the busy animation.
+- Any CSS rule that points to removed artwork.
+- Any `Windows` text in `index.theme`, or any text in the installed theme that
+  still names it Chicago95.
 
 ## Gaps under xfwl4
 

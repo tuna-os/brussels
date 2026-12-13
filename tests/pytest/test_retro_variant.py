@@ -27,10 +27,24 @@ def test_theme_ships_only_gtk_xfwm4_and_notifyd_themes():
     # No icon or cursor theme, sound, font, Plymouth theme or wallpaper is copied.
     for unwanted in ("Icons/", "Cursors/", "sounds/", "Plymouth", "Extras/", "Fonts/", "colorschemes"):
         assert unwanted not in script, unwanted
-    for removed in ("misc", "branding_W95", "throbber"):
+    for removed in (
+        "misc",
+        "branding_*.png",
+        "status_badge_c95.png",
+        "hglass_f*.png",
+        "Wait.png",
+        "throbber",
+        "thunar-throbber.css",
+    ):
         assert removed in script, removed
+    assert "process-working-symbolic" in script
+    assert "IconTheme=Adwaita" in script
+    assert "CursorTheme=Adwaita" in script
     # The audits that fail the build.
     assert "artwork that must not ship is installed" in script
+    assert "removed artwork still present" in script
+    assert "CSS still references removed artwork" in script
+    assert "index.theme still mentions Windows" in script
     assert "still names itself" in script
 
 
