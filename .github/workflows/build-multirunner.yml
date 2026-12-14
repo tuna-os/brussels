@@ -116,7 +116,7 @@ jobs:
   multirunner:
     needs: gate
     if: needs.gate.outputs.skip != 'true'
-    uses: tuna-os/bst-ci/.github/workflows/multirunner-build.yml@8c5259b5ab6c5aae9a3222d71d9002e75c1621a6  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
+    uses: tuna-os/bst-ci/.github/workflows/multirunner-build.yml@985748a266b8554c0d9cfe24f41637f1850d5c42  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
     permissions:
       contents: read
       packages: write
@@ -213,6 +213,10 @@ jobs:
       # this cut a green build from 142 min to 67 min (run 47627285247).
       plan_from_remotes: true
       plan_strategy: single_owner
+      # tuna-os/bst-ci#187: keep each planned element as its own
+      # GHCR artifact (bst-cache-<image>:<key>), so build_final pulls only
+      # what it needs instead of every stage archive.
+      element_cache: true
 
   # ── Phase 4: Final assembly + push ──────────────────────────────────
   build_final:
@@ -262,7 +266,35 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # tuna-os/bst-ci#187: the per-element cache first. When it has every
+      # planned element, the stage archives below are not needed.
+      - name: Pull the element cache
+        id: element_cache
+        env:
+          ELEMENT_KEYS: ${{ needs.multirunner.outputs.element_keys }}
+        run: |
+          set -euo pipefail
+          [ -n "$ELEMENT_KEYS" ] || { echo "no element keys"; exit 0; }
+          BST_CI_COMMIT=$(sed -n 's/^BST_CI_COMMIT=//p' scripts/cas-restore-stream.sh)
+          dir="${HOME}/.cache/bst-ci/restore-${BST_CI_COMMIT}"
+          if [ ! -f "$dir/scripts/element_cache.py" ]; then
+            rm -rf "$dir"
+            git init -q "$dir"
+            git -C "$dir" fetch -q --depth 1 https://github.com/tuna-os/bst-ci "$BST_CI_COMMIT"
+            git -C "$dir" checkout -q FETCH_HEAD
+          fi
+          mkdir -p ~/.cache/buildstream
+          tr ' ' '\n' <<<"$ELEMENT_KEYS" > "$RUNNER_TEMP/plan-keys.txt"
+          base=$(python3 "$dir/scripts/element_cache.py" ref "$GITHUB_REPOSITORY" "$IMAGE_NAME" "")
+          python3 "$dir/scripts/element_cache.py" pull ~/.cache/buildstream "$base" \
+            --plan-keys "$RUNNER_TEMP/plan-keys.txt" --missing "$RUNNER_TEMP/missing.txt"
+          echo "script=$dir/scripts/element_cache.py" >> "$GITHUB_OUTPUT"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          if [ ! -s "$RUNNER_TEMP/missing.txt" ]; then echo "complete=true" >> "$GITHUB_OUTPUT"; fi
+          df -h /; du -sh ~/.cache/buildstream
+
       - name: Download and Merge CAS Chunks
+        if: steps.element_cache.outputs.complete != 'true'
         env:
           MATRIX_KEYS: ${{ needs.multirunner.outputs.matrix_keys }}
           CACHE_KEYS: ${{ needs.multirunner.outputs.cache_keys }}
@@ -313,6 +345,20 @@ jobs:
 
       # The variant layers are small file trees outside the base graph, so
       # they are built here rather than in the chunks.
+      # After the build: elements of stages that GHCR already had ran no job,
+      # and the final build makes a few planned elements itself (the
+      # gnome-build-meta OCI images). This cache now holds all of them, so
+      # push the missing ones; later runs pull them (tuna-os/bst-ci#187).
+      - name: Fill the element cache
+        if: steps.element_cache.outputs.script != '' && github.event_name != 'pull_request'
+        continue-on-error: true
+        env:
+          SCRIPT: ${{ steps.element_cache.outputs.script }}
+          BASE: ${{ steps.element_cache.outputs.base }}
+        run: |
+          python3 "$SCRIPT" push ~/.cache/buildstream "$BASE" \
+            --plan-keys "$RUNNER_TEMP/plan-keys.txt" --own-keys "$RUNNER_TEMP/plan-keys.txt"
+
       - name: Build variant layers
         env:
           BST_FLAGS: --no-interactive --config /src/buildstream-ci.conf
