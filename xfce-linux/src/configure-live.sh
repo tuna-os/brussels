@@ -185,8 +185,8 @@ Requires=display-manager.service
 [Service]
 Type=oneshot
 ExecStart=/bin/echo XFCE_LINUX_LIVE_READY
-StandardOutput=tty
-TTYPath=/dev/ttyS0
+StandardOutput=journal+console
+StandardError=journal+console
 
 [Install]
 WantedBy=multi-user.target
@@ -225,8 +225,8 @@ After=live-ready.service
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/xfce-linux-session-check
-StandardOutput=tty
-TTYPath=/dev/ttyS0
+StandardOutput=journal+console
+StandardError=journal+console
 
 [Install]
 WantedBy=multi-user.target

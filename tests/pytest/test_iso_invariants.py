@@ -351,3 +351,33 @@ def test_installer_is_built_in_without_a_flatpak_remote():
         body = path.read_text(encoding="utf-8", errors="replace")
         assert "tunaos.org/flatpak" not in body, path
         assert "tuna-os.flatpakrepo" not in body, path
+
+
+def test_iso_boot_gate_provides_virgl_render_node():
+    """xfwl4 (Smithay) refuses software EGL devices (DeviceAddError::NoRenderNode).
+
+    Running QEMU with -display none leaves only bochs-drm and no render node,
+    so xfwl4 exits on startup and GDM falls back to the greeter (brussels#350).
+    The ISO boot gate must provision a render node (vgem when absent), boot
+    with virtio-vga-gl + egl-headless, and capture screenshots via VNC.
+    """
+    workflow = (REPO / ".github" / "workflows" / "build-iso.yml").read_text()
+    assert "qemu-system-modules-opengl" in workflow
+    assert "libegl-mesa0" in workflow
+    assert "modprobe vgem" in workflow
+    assert "-device virtio-vga-gl" in workflow
+    assert "egl-headless,rendernode=" in workflow
+    assert "-vnc unix:/tmp/vnc.sock" in workflow
+    assert "scripts/vnc-screenshot.py" in workflow
+    assert (REPO / "scripts" / "vnc-screenshot.py").is_file()
+
+
+def test_ready_and_session_markers_use_journal_and_console():
+    """StandardOutput=tty on /dev/ttyS0 can be severed when serial-getty@ttyS0
+    runs vhangup(), hiding XFCE_LINUX_SESSION_FAILED diagnostics from the serial
+    log. Both readiness units must write to journal+console."""
+    for unit in ("live-ready.service", "session-ready.service"):
+        start = CONFIGURE_LIVE.index(unit)
+        block = CONFIGURE_LIVE[start : start + 400]
+        assert "StandardOutput=journal+console" in block, unit
+        assert "TTYPath=/dev/ttyS0" not in block, unit

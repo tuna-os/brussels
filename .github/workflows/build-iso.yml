@@ -166,7 +166,25 @@ jobs:
         timeout-minutes: 10
         run: |
           ISO="${STEPS_ISO_OUTPUTS_PATH}"
-          sudo apt-get install -y qemu-system-x86 ovmf socat imagemagick -qq
+          sudo apt-get install -y \
+            qemu-system-x86 qemu-system-modules-opengl ovmf socat imagemagick \
+            libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1 -qq
+          RENDER_NODE=""
+          for n in /dev/dri/renderD*; do
+            [ -e "$n" ] && { RENDER_NODE="$n"; break; }
+          done
+          if [ -z "$RENDER_NODE" ]; then
+            sudo apt-get install -y "linux-modules-extra-$(uname -r)" -qq || true
+            sudo modprobe vgem || true
+            for n in /dev/dri/renderD*; do
+              [ -e "$n" ] && { RENDER_NODE="$n"; break; }
+            done
+          fi
+          if [ -z "$RENDER_NODE" ]; then
+            echo "ERROR: no DRM render node (/dev/dri/renderD*); xfwl4 requires virgl (EGL_EXT_device_drm)"
+            exit 1
+          fi
+          sudo chmod a+rw "$RENDER_NODE"
           EFI_CODE=""
           for f in /usr/share/OVMF/OVMF_CODE_4M.fd /usr/share/OVMF/OVMF_CODE.fd /usr/share/edk2/ovmf/OVMF_CODE.fd; do
             [ -f "$f" ] && EFI_CODE="$f" && break
@@ -181,8 +199,11 @@ jobs:
           sudo qemu-system-x86_64 \
             -machine type=q35,accel=kvm -cpu host -m 4G -smp 2 \
             "${PFLASH[@]}" -cdrom "$ISO" -boot d \
+            -device virtio-vga-gl \
+            -display "egl-headless,rendernode=${RENDER_NODE}" \
+            -vnc unix:/tmp/vnc.sock \
             -monitor unix:/tmp/qemu-monitor.sock,server,nowait \
-            -serial file:/tmp/serial.log -display none -daemonize
+            -serial file:/tmp/serial.log -daemonize
           for i in $(seq 1 30); do [ -S /tmp/qemu-monitor.sock ] && break; sleep 2; done
           for i in $(seq 1 60); do
             sudo grep -q "XFCE_LINUX_LIVE_READY" /tmp/serial.log 2>/dev/null && { echo "==> Ready after $((i*5))s"; break; }
@@ -201,9 +222,14 @@ jobs:
             sudo grep -qE "TUNAOS_BRANDING_(OK|FAIL)" /tmp/serial.log 2>/dev/null && break
             sleep 5
           done
-          echo "screendump /tmp/screenshot.ppm" | sudo socat - UNIX-CONNECT:/tmp/qemu-monitor.sock || true
-          sleep 2
-          sudo test -f /tmp/screenshot.ppm && \
+          if [ -S /tmp/vnc.sock ]; then
+            sudo python3 scripts/vnc-screenshot.py /tmp/vnc.sock /tmp/screenshot.ppm || true
+          fi
+          if [ ! -s /tmp/screenshot.ppm ]; then
+            echo "screendump /tmp/screenshot.ppm" | sudo socat - UNIX-CONNECT:/tmp/qemu-monitor.sock || true
+            sleep 2
+          fi
+          sudo test -s /tmp/screenshot.ppm && \
             { sudo convert /tmp/screenshot.ppm screenshot.png 2>/dev/null || sudo cp /tmp/screenshot.ppm screenshot.png; }
           echo "quit" | sudo socat - UNIX-CONNECT:/tmp/qemu-monitor.sock || true
           sudo grep -qE "XFCE_LINUX_LIVE_READY|Finished live-ready\.service" /tmp/serial.log || \
