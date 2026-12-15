@@ -7,6 +7,7 @@ containers needed — pure source inspection.
 
 import os
 import re
+import subprocess
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -97,17 +98,31 @@ def test_justfile_directory_paths_resolve():
     """The dashboard moved to tools/ and `just dashboard` kept launching the
     old root path, failing silently in a backgrounded process. Every
     {{justfile_directory()}}/<path> literal must exist in the repository."""
-    # Build outputs a recipe writes itself.
-    generated = {"files/fakecap/fakecap-restore"}
     sources = [REPO / "Justfile", REPO / "iso.justfile", *sorted((REPO / "just").glob("*.just"))]
     pattern = re.compile(r'\{\{justfile_directory\(\)\}\}/([^\s"\'`)]+)')
     missing = []
     for src in sources:
         for m in pattern.finditer(src.read_text()):
             rel = m.group(1)
-            if rel not in generated and not (REPO / rel).exists():
+            if not (REPO / rel).exists():
                 missing.append(f"{src.name}: {rel}")
     assert not missing, f"Justfile paths that do not exist: {missing}"
+
+
+def test_no_tracked_elf_binaries():
+    """Publish ran a tracked ELF as root instead of building its source (#307)."""
+    tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=REPO)
+    binaries = []
+    for entry in tracked.split(b"\0"):
+        if not entry:
+            continue
+        path = REPO / os.fsdecode(entry)
+        if path.is_symlink() or not path.is_file():
+            continue
+        with path.open("rb") as stream:
+            if stream.read(4) == b"\x7fELF":
+                binaries.append(os.fsdecode(entry))
+    assert not binaries, f"Tracked ELF binaries: {binaries}"
 
 
 def test_dashboard_defaults_target_this_project():
