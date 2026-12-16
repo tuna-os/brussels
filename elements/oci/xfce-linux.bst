@@ -15,6 +15,14 @@ build-depends:
   - filename: oci/layers/xfce-linux.bst
     config:
       location: /layer
+  # Chunkah ownership (docs/chunkah-ownership.md). Neither one enters the
+  # image: the sidecar goes next to the OCI layout, in .dakota/.
+  - filename: oci/chunkah/xfce-linux.bst
+    config:
+      location: /ownership
+  - filename: oci/chunkah-metadata-tool.bst
+    config:
+      location: /ownership-tool
 
 environment:
   LD_PRELOAD: /usr/libexec/fakecap/fakecap.so
@@ -26,6 +34,12 @@ variables:
 config:
   commands:
     - mkdir /fakecap
+    # The ownership basis must describe the staged layer exactly, before
+    # the commands below change it.
+    - |
+      python3 /ownership-tool/ownership-tool/ownership_metadata.py verify-basis \
+        --root /layer --basis /ownership/ownership/basis.json
+
     - |
       prepare-image.sh \
          --sysroot /layer \
@@ -105,3 +119,15 @@ config:
         index-annotations:
           'org.opencontainers.image.ref.name': '${SIBLING_IMAGE}:latest'
       EOF
+
+    # build-oci normalizes generated metadata, so bind ownership to the
+    # finished archive (all layers, the gnomeos parent too), not to /layer.
+    # The sidecar path is the one Dakota uses; `just export` reads it.
+    - |
+      python3 /ownership-tool/ownership-tool/ownership_metadata.py finalize-oci \
+        --layout "%{install-root}" --root /layer \
+        --basis /ownership/ownership/basis.json \
+        --arch "%{go-arch}" --variant default \
+        --output /ownership/final.json
+      mkdir -p "%{install-root}/.dakota"
+      cp /ownership/final.json "%{install-root}/.dakota/ownership-final.json"

@@ -31,6 +31,9 @@ top-level docs instead:
 - **[ci-and-iso-pipeline.md](ci-and-iso-pipeline.md)** — the full CI to
   image to ISO chain, with a log of past problems and fixes. Update this
   file when you fix a CI or ISO bug (see AGENTS.md's CI gate rules).
+- **[`chunkah-ownership.md`](chunkah-ownership.md)** — how the build
+  records the component of each file, so that Chunkah splits the image
+  into one layer per component
 - **[`migration-brussels.md`](migration-brussels.md)** — the rename from XFCE
   Linux, the `xfce-linux` image alias, and how to switch
 - **[`signing.md`](signing.md)** — the keyless cosign signature of the

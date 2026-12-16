@@ -119,7 +119,7 @@ jobs:
   multirunner:
     needs: gate
     if: needs.gate.outputs.skip != 'true'
-    uses: tuna-os/bst-ci/.github/workflows/multirunner-build.yml@ef19ece528e65fb547144b1832718444a68b3b74  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
+    uses: tuna-os/bst-ci/.github/workflows/multirunner-build.yml@985748a266b8554c0d9cfe24f41637f1850d5c42  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
     permissions:
       contents: read
       packages: write
@@ -201,6 +201,14 @@ jobs:
       # tuna-os/ohio run 47541377923, that re-download was 46 of the final
       # job's 79 minutes (tuna-os/bst-ci#135, tuna-os/bst-ci#152).
       delta_chunk_archives: true
+      # Start the part of each chunk that needs nothing from core beside
+      # core (tuna-os/bst-ci#160) instead of waiting for core to finish.
+      early_chunks: true
+      # Push each CAS archive as 8 layers that restore in parallel: one
+      # stream reached 58 MB/s, eight 220 MB/s (tuna-os/bst-ci#152). The
+      # restore in scripts/cas-restore-stream.sh reads them at the same
+      # bst-ci commit.
+      cas_shards: '8'
       # Plan only the elements that no remote cache in buildstream-ci.conf
       # has, and give each one a single owner: core builds only what two
       # chunks share, and every other element goes to the one chunk that
@@ -208,6 +216,10 @@ jobs:
       # this cut a green build from 142 min to 67 min (run 47627285247).
       plan_from_remotes: true
       plan_strategy: single_owner
+      # tuna-os/bst-ci#187: keep each planned element as its own
+      # GHCR artifact (bst-cache-<image>:<key>), so build_final pulls only
+      # what it needs instead of every stage archive.
+      element_cache: true
 
   # ── Phase 4: Final assembly + push ──────────────────────────────────
   build_final:
@@ -252,10 +264,42 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # tuna-os/bst-ci#187: the per-element cache first. When it has every
+      # planned element, the stage archives below are not needed.
+      - name: Pull the element cache
+        id: element_cache
+        env:
+          ELEMENT_KEYS: ${{ needs.multirunner.outputs.element_keys }}
+        run: |
+          set -euo pipefail
+          [ -n "$ELEMENT_KEYS" ] || { echo "no element keys"; exit 0; }
+          BST_CI_COMMIT=$(sed -n 's/^BST_CI_COMMIT=//p' scripts/cas-restore-stream.sh)
+          dir="${HOME}/.cache/bst-ci/restore-${BST_CI_COMMIT}"
+          if [ ! -f "$dir/scripts/element_cache.py" ]; then
+            rm -rf "$dir"
+            git init -q "$dir"
+            git -C "$dir" fetch -q --depth 1 https://github.com/tuna-os/bst-ci "$BST_CI_COMMIT"
+            git -C "$dir" checkout -q FETCH_HEAD
+          fi
+          mkdir -p ~/.cache/buildstream
+          tr ' ' '\n' <<<"$ELEMENT_KEYS" > "$RUNNER_TEMP/plan-keys.txt"
+          base=$(python3 "$dir/scripts/element_cache.py" ref "$GITHUB_REPOSITORY" "$IMAGE_NAME" "")
+          python3 "$dir/scripts/element_cache.py" pull ~/.cache/buildstream "$base" \
+            --plan-keys "$RUNNER_TEMP/plan-keys.txt" --missing "$RUNNER_TEMP/missing.txt"
+          echo "script=$dir/scripts/element_cache.py" >> "$GITHUB_OUTPUT"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          if [ ! -s "$RUNNER_TEMP/missing.txt" ]; then echo "complete=true" >> "$GITHUB_OUTPUT"; fi
+          df -h /; du -sh ~/.cache/buildstream
+
       - name: Download and Merge CAS Chunks
+        if: steps.element_cache.outputs.complete != 'true'
         env:
           MATRIX_KEYS: ${{ needs.multirunner.outputs.matrix_keys }}
           CACHE_KEYS: ${{ needs.multirunner.outputs.cache_keys }}
+          # The core archive's tag: its cache key when an earlier run built
+          # the same core and this run skipped it (tuna-os/bst-ci#168), else
+          # latest.
+          CORE_TAG: ${{ needs.multirunner.outputs.core_tag || 'latest' }}
         run: |
           mkdir -p ~/.cache/buildstream
           REPO_LOWER=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
@@ -268,7 +312,7 @@ jobs:
           # scheduled runs 34072176433, 34176106533 and 34298830711 (#159).
           # scripts/cas-restore-stream.sh pipes the blob through zstd and the bst-ci untar
           # so the compressed bytes never land.
-          scripts/cas-restore-stream.sh "${BASE}-core:latest" \
+          scripts/cas-restore-stream.sh "${BASE}-core:${CORE_TAG}" \
             || echo "::warning::core CAS unavailable — build_final rebuilds it"
           df -h /; du -sh ~/.cache/buildstream
 
@@ -299,6 +343,20 @@ jobs:
 
       # The variant layers are small file trees outside the base graph, so
       # they are built here rather than in the chunks.
+      # After the build: elements of stages that GHCR already had ran no job,
+      # and the final build makes a few planned elements itself (the
+      # gnome-build-meta OCI images). This cache now holds all of them, so
+      # push the missing ones; later runs pull them (tuna-os/bst-ci#187).
+      - name: Fill the element cache
+        if: steps.element_cache.outputs.script != '' && github.event_name != 'pull_request'
+        continue-on-error: true
+        env:
+          SCRIPT: ${{ steps.element_cache.outputs.script }}
+          BASE: ${{ steps.element_cache.outputs.base }}
+        run: |
+          python3 "$SCRIPT" push ~/.cache/buildstream "$BASE" \
+            --plan-keys "$RUNNER_TEMP/plan-keys.txt" --own-keys "$RUNNER_TEMP/plan-keys.txt"
+
       - name: Build variant layers
         env:
           BST_FLAGS: --no-interactive --config /src/buildstream-ci.conf
@@ -328,13 +386,12 @@ jobs:
             just bst artifact checkout "oci/layers/brussels-${v}.bst" --directory "/src/.build-out-${v}"
             du -sh ".build-out-${v}"
           done
-          # chunkify needs the per-element file map, which is read from the
-          # CAS, so generate it now, before the CAS is deleted below. `just
-          # export` picks it up via FILEMAP_PREGENERATED. Without this every
-          # nightly built fine and then died in chunkify with "None of the
-          # specified artifacts are cached" (run 36805045437).
-          python3 scripts/gen-filemap.py
-          test -s files/fakecap-manifest.tsv
+          # Chunkah ownership travels in the artifact: oci/xfce-linux.bst
+          # writes .dakota/ownership-final.json next to the OCI layout, so
+          # the export step needs no CAS (docs/chunkah-ownership.md). The old
+          # gen-filemap.py step read the CAS and found 0 components (run
+          # 47989162624).
+          test -f .build-out/.dakota/ownership-final.json
           # Removed inside the bst container: the cache tree is written by
           # that container's root, so a host-side rm can hit permission
           # errors depending on the podman mapping.
@@ -356,7 +413,6 @@ jobs:
           OCI_IMAGE_CREATED: ${{ steps.timestamp.outputs.created }}
           # The CAS is gone by now (previous step); .build-out is the artifact.
           EXPORT_REUSE_CHECKOUT: '1'
-          FILEMAP_PREGENERATED: '1'
         run: |
           just export
           echo "image_ref=${{ env.IMAGE_NAME }}:latest" >> "$GITHUB_OUTPUT"

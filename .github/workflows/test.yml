@@ -117,6 +117,8 @@ jobs:
             # `bst show` reads the project, elements and local sources; these
             # paths are never part of the BuildStream graph.
             case "$f" in
+              # A local source of elements/oci/chunkah-metadata-tool.bst.
+              scripts/ownership_metadata.py) graph=true ;;
               *.md|LICENSE*|docs/*|tests/*|scripts/*|tools/*|xfce-linux/*|.github/*) ;;
               Justfile|iso.justfile|just/*|build-xfwl4.sh|renovate.json|ruff.toml|codecov.yml) ;;
               .editorconfig|.gitignore|.ste-budget) ;;
@@ -315,7 +317,9 @@ jobs:
         env:
           # Base for the changed-Markdown reference check.
           DOC_REFS_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
-        run: python3 -m pytest tests/pytest/ -v --tb=short
+        # scripts/test_ownership_*.py are Dakota's tests of the ownership
+        # tools (docs/chunkah-ownership.md). The BuildStream one skips here.
+        run: python3 -m pytest tests/pytest/ scripts/test_ownership_*.py -v --tb=short
 
       - name: Test summary
         if: always()
