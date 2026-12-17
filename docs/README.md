@@ -42,7 +42,7 @@ top-level docs instead:
   [0001-wayland-greeter.md](adr/0001-wayland-greeter.md)).
 - **[technical/](technical/)** and **[reference/](reference/)** — dated
   session reports from early development (May to August 2026), kept for
-  history. Each file carries an `ste-disable-file` marker and describes a
+  history. Each file describes a
   point-in-time snapshot, not the current state. Do not treat metrics,
   "Known Issues," or completion percentages in these files as current. The
   top-level README and AGENTS.md reflect what ships today.

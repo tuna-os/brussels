@@ -1,4 +1,3 @@
-<!-- ste-disable-file: this dated report preserves the historical session record and its diagnostic wording -->
 # XFCE Linux — Project Status (archived 2026-08-25 snapshot)
 
 > **Archived.** This is a point-in-time session report from 2026-08-25,
