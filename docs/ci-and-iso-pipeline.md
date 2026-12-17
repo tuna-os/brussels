@@ -285,7 +285,6 @@ failure shows as a red check on the pull request:
 | Workflow | Jobs | Runs when the change touches |
 |----------|------|------------------------------|
 | `actions-security.yml` | `lockfile` (`gh actions-lock --verify` against `.github/workflows/actions.lock`), `zizmor` | any file |
-| `ste.yml` (Prose) | Simplified Technical English lint, budget in `.ste-budget` | `*.md`, `*.mdx`, `.ste-budget` |
 | `codeql.yml` | CodeQL `analyze` | `scripts/**.py`, `tests/pytest/**.py` |
 | `pr-build-changed.yml` | `build-changed` | `elements/**.bst` |
 

@@ -121,7 +121,7 @@ jobs:
               scripts/ownership_metadata.py) graph=true ;;
               *.md|LICENSE*|docs/*|tests/*|scripts/*|tools/*|xfce-linux/*|.github/*) ;;
               Justfile|iso.justfile|just/*|build-xfwl4.sh|renovate.json|ruff.toml|codecov.yml) ;;
-              .editorconfig|.gitignore|.ste-budget) ;;
+              .editorconfig|.gitignore) ;;
               *) graph=true ;;
             esac
             case "$f" in xfce-linux/*|Justfile|iso.justfile|just/*|scripts/lib-install-qemu.sh|scripts/fisherman-install.sh) e2e_shared=true ;; esac

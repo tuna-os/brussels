@@ -1,4 +1,3 @@
-<!-- ste-disable-file: this dated report preserves the historical session record and its diagnostic wording -->
 # XFCE Linux OCI Image Build — COMPLETE! 🎉
 
 **Date**: 2026-05-05 to 2026-05-06  
