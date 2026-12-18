@@ -558,6 +558,10 @@ plain-wait-boot target:
                 echo "ERROR: the installed system does not show the brand tunaos.toml gives it"
                 exit 1
             fi
+            # TODO(brussels#160): drive scripts/greetd-login-check.py here (scp it
+            # into the installed VM, run it with sudo, require GREETD_LOGIN_OK).
+            # The plain recipe creates no user and sets no credentials, so there
+            # is no user/password to pass yet; add them to the recipe first.
             sudo python3 "{{target}}/src/luks-unlock.py" wait-live \
                 "{{plain-qemu-monitor-installed}}" "/tmp/plain-screenshot-final.ppm" || true
             bash "{{target}}/src/show-screenshot.sh" /tmp/plain-screenshot-final.ppm "Installed boot (plain)" || true

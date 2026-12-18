@@ -14,6 +14,11 @@ public:
   bst:
     integration-commands:
       # Wipe /var (may contain build-time state) and recreate with correct structure
+      # bootc needs /boot, /sysroot/ostree and the ostree symlink (as
+      # gnome-build-meta's oci/gnomeos/stack.bst created them)
+      - mkdir -p /boot /sysroot/ostree
+      - ln -sf sysroot/ostree /ostree
+      - touch /etc/machine-id
       - rm -rfv /home /root /opt /mnt /srv /var
       - mkdir -p /var/home /var/roothome /var/opt /var/mnt /var/srv /var/tmp
       - ln -s var/home /home
