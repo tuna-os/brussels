@@ -278,15 +278,23 @@ def test_live_session_name_comes_from_the_payload_image():
 
     The ISO is built from the last published image. That image called the
     session xfce-wayland before the source build and xfwl4 after it. With a
-    fixed name that the image does not have, greetd would find no
-    session and report no error (run 45545036042: GNOME Shell on screen, no
-    XFCE_LINUX_SESSION_READY). configure-live.sh must pick the name from the
+    fixed name that the image does not have, the display manager would start
+    the wrong session without reporting an error (run 45545036042: GNOME Shell
+    on screen, no XFCE_LINUX_SESSION_READY). configure-live.sh must pick the name from the
     image and stop when the image has no XFCE Wayland session.
     """
     text = (REPO / "xfce-linux" / "src" / "configure-live.sh").read_text()
     assert "for candidate in xfwl4 xfce-wayland; do" in text
     assert "/usr/share/wayland-sessions/${candidate}.desktop" in text
     assert "[initial_session]" in text and "LIVE_EXEC" in text
+    # Both payloads work: greetd.service in the image selects greetd, else GDM.
+    assert "if [ -f /usr/lib/systemd/system/greetd.service ]; then" in text
+    assert text.index("greetd.service ]; then") < text.index("/etc/greetd/config.toml") < text.index("else\n    DISPLAY_MANAGER=gdm")
+    gdm = text[text.index("DISPLAY_MANAGER=gdm") :]
+    for line in ("AutomaticLoginEnable=True", "AutomaticLogin=liveuser", "DefaultSession=${LIVE_SESSION}", "WaylandEnable=True"):
+        assert line in gdm
+    assert "/etc/gdm/custom.conf" in gdm
+    assert 'echo "Display manager configured: ${DISPLAY_MANAGER}"' in text
     assert "Session=${LIVE_SESSION}" in text and "XSession=${LIVE_SESSION}" in text
     # No fixed session name is left in the greetd or AccountsService config.
     assert "DefaultSession=xfwl4" not in text and "\nSession=xfwl4" not in text
