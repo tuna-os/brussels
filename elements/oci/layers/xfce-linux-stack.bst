@@ -37,10 +37,18 @@ public:
       # logs in automatically. The image ships no user account (brussels#342);
       # the installer creates the first one, and the live medium writes its
       # own autologin for liveuser.
+      #
+      # GDM reads the session for a user with no saved session from
+      # FallbackSession (daemon/gdm-session.c, get_fallback_session_name);
+      # it has no DefaultSession key. Without FallbackSession, GDM looks for
+      # "gnome", which `just export` removes, and then takes the first
+      # session name in sort order, which is the greeter's own gnome-login:
+      # a new user signs in and gets the login screen again.
       - mkdir -p /etc/gdm
       - |
         cat > /etc/gdm/custom.conf <<EOF
         [daemon]
+        FallbackSession=xfwl4
         DefaultSession=xfwl4
 
         [debug]
