@@ -66,7 +66,8 @@ def test_the_layer_makes_no_whiteouts_and_still_requires_xfwl4():
 def test_the_default_session_is_xfwl4_and_nobody_logs_in_automatically():
     conf = stack_commands()
     greetd = (REPO / "elements" / "xfce-linux" / "greetd.bst").read_text()
-    assert 'session = "xfwl4"' in greetd
+    xfce4 = (REPO / "elements" / "xfce-linux" / "xfce4-session.bst").read_text()
+    assert "wayland-sessions/xfce-wayland.desktop" in xfce4  # removed: xfwl4 is the only session
     assert "initial_session" not in greetd
     assert "AutomaticLogin" not in conf
     assert "AutomaticLogin" not in script()

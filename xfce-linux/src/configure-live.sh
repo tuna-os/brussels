@@ -138,6 +138,12 @@ fi
 echo "Live session: ${LIVE_SESSION}"
 LIVE_EXEC="$(sed -n 's/^Exec=//p' "/usr/share/wayland-sessions/${LIVE_SESSION}.desktop" | head -n1)"
 test -n "${LIVE_EXEC}"
+# Desktop-entry field codes (%u, %f ...) are not valid in a greetd command,
+# and the value is embedded in a TOML string.
+LIVE_EXEC="$(printf '%s' "${LIVE_EXEC}" | sed 's/ *%[a-zA-Z%]//g')"
+case "${LIVE_EXEC}" in
+    *[\"\\]*) echo "ERROR: unsupported characters in Exec= of ${LIVE_SESSION}.desktop" >&2; exit 1 ;;
+esac
 mkdir -p /etc/greetd
 cat > /etc/greetd/config.toml << GREETDEOF
 [terminal]

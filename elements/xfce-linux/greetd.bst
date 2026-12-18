@@ -301,8 +301,9 @@ config:
     install -m 0755 greetd/target/release/agreety "%{install-root}/usr/bin/agreety"
     install -m 0644 greetd/greetd.service "%{install-root}/usr/lib/systemd/system/greetd.service"
 
-    # regreet runs under weston's kiosk shell. regreet's own config (below)
-    # defaults it to the xfwl4 session.
+    # regreet runs under weston's kiosk shell. xfwl4 is the only
+    # wayland-sessions entry the image ships (xfce4-session removes
+    # xfce-wayland.desktop), so it is the only session regreet can offer.
     cat > "%{install-root}%{sysconfdir}/greetd/config.toml" <<'EOF'
     [terminal]
     vt = 1
@@ -313,9 +314,9 @@ config:
     EOF
 
     cat > "%{install-root}%{sysconfdir}/greetd/regreet.toml" <<'EOF'
-    [default_session]
-    # Preselect the XFCE Wayland session
-    session = "xfwl4"
+    # No session key: regreet has none. It lists /usr/share/wayland-sessions.
+    [appearance]
+    greeting_msg = "Welcome"
     EOF
 
     # PAM stack: mirrors sddm.bst's rewrite target in this org's images —

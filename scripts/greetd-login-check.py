@@ -12,14 +12,21 @@ import struct
 import sys
 
 
+def recv_exact(sock, n):
+    buf = b""
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise EOFError("greetd closed the socket")
+        buf += chunk
+    return buf
+
+
 def send(sock, msg):
     data = json.dumps(msg).encode()
     sock.sendall(struct.pack("=I", len(data)) + data)
-    (n,) = struct.unpack("=I", sock.recv(4))
-    buf = b""
-    while len(buf) < n:
-        buf += sock.recv(n - len(buf))
-    return json.loads(buf)
+    (n,) = struct.unpack("=I", recv_exact(sock, 4))
+    return json.loads(recv_exact(sock, n))
 
 
 def main():
