@@ -287,6 +287,8 @@ def test_live_session_name_comes_from_the_payload_image():
     assert "for candidate in xfwl4 xfce-wayland; do" in text
     assert "/usr/share/wayland-sessions/${candidate}.desktop" in text
     assert "DefaultSession=${LIVE_SESSION}" in text
+    assert "FallbackSession=${LIVE_SESSION}" in text
+    assert "FallbackSession=xfwl4" not in text
     assert "Session=${LIVE_SESSION}" in text and "XSession=${LIVE_SESSION}" in text
     # No fixed session name is left in the GDM or AccountsService config.
     assert "DefaultSession=xfwl4" not in text and "\nSession=xfwl4" not in text

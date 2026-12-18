@@ -63,9 +63,12 @@ config:
       touch /layer/etc/skel/.config/gnome-initial-setup-done
 
     - |
-      # Default to the xfwl4 session (wayland-sessions/xfwl4.desktop)
+      # Default to the xfwl4 session (wayland-sessions/xfwl4.desktop).
+      # GDM reads FallbackSession; DefaultSession is kept for older configs.
       if [ -f /layer/etc/gdm/custom.conf ]; then
         sed -i 's/DefaultSession=.*/DefaultSession=xfwl4/' /layer/etc/gdm/custom.conf
+        sed -i 's/FallbackSession=.*/FallbackSession=xfwl4/' /layer/etc/gdm/custom.conf
+        grep -q '^FallbackSession=xfwl4$' /layer/etc/gdm/custom.conf
       fi
 
     - |
