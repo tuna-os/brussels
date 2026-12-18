@@ -69,6 +69,14 @@ def test_the_default_session_is_xfwl4_and_nobody_logs_in_automatically():
     xfce4 = (REPO / "elements" / "xfce-linux" / "xfce4-session.bst").read_text()
     assert "wayland-sessions/xfce-wayland.desktop" in xfce4  # removed: xfwl4 is the only session
     assert "initial_session" not in greetd
+    # greetd starts regreet on weston's kiosk shell, and regreet lists
+    # /usr/share/wayland-sessions, where the only entry is xfwl4.desktop.
+    assert 'command = "weston --shell=kiosk-shell.so -- /usr/bin/regreet"' in greetd
+    assert "/usr/share/wayland-sessions" in greetd
+    assert "resources/xfwl4.desktop.in" in (REPO / "elements" / "xfce-linux" / "xfwl4.bst").read_text()
+    assert "|| true" not in "\n".join(
+        l for l in conf.splitlines() if "greetd" in l or "set-default" in l
+    ), "a missing display manager must fail the build"
     assert "AutomaticLogin" not in conf
     assert "AutomaticLogin" not in script()
 

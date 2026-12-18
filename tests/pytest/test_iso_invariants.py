@@ -278,8 +278,8 @@ def test_live_session_name_comes_from_the_payload_image():
 
     The ISO is built from the last published image. That image called the
     session xfce-wayland before the source build and xfwl4 after it. With a
-    fixed name that the image does not have, greetd would not find it and no
-    session with no error (run 45545036042: GNOME Shell on screen, no
+    fixed name that the image does not have, greetd would find no
+    session and report no error (run 45545036042: GNOME Shell on screen, no
     XFCE_LINUX_SESSION_READY). configure-live.sh must pick the name from the
     image and stop when the image has no XFCE Wayland session.
     """

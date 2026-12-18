@@ -30,8 +30,8 @@ public:
       # manager. The image ships no user account (brussels#342); the
       # installer creates the first one, and the live medium writes its own
       # initial_session for liveuser.
-      - systemctl enable greetd || true
-      - systemctl set-default graphical.target || true
+      - systemctl enable greetd
+      - systemctl set-default graphical.target
       # Enable SSH
       #
       # No authorized_keys and no PermitRootLogin override are baked in here.
