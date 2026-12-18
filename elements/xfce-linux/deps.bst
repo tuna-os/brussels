@@ -10,7 +10,6 @@ description: |
 depends:
   # ── Hand-picked OS services (structure follows projectbluefin/dakota) ──
   # No GNOME Shell, mutter, GDM, gnome-session, g-s-d or sdk-platform.
-  - gnome-build-meta.bst:gnomeos/filesystem.bst
   - gnome-build-meta.bst:gnomeos/linux.bst
   - gnome-build-meta.bst:gnomeos/initramfs.bst
   - freedesktop-sdk.bst:components/linux-firmware.bst
