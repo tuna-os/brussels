@@ -45,9 +45,14 @@ def test_junctions_match_dakota():
     """
     fdsdk = (REPO / "elements/freedesktop-sdk.bst").read_text()
     gnome = (REPO / "elements/gnome-build-meta.bst").read_text()
-    assert "freedesktop-sdk-26.08.4-0-g114ae909ec9881958bd507c8b4414aa33f758d2b" in fdsdk
+    # The ref values move with Dakota: follow-dakota.yml copies them daily, so
+    # pinning one here fails every PR that workflow opens. Assert the shape
+    # (tracked branch, `git describe` ref) and leave the value to the bot.
+    assert "track: freedesktop-sdk-26.08*" in fdsdk
+    assert re.search(r"^  ref: freedesktop-sdk-26\.08\.\d+-\d+-g[0-9a-f]{40}$", fdsdk, re.M)
     assert "path: patches/freedesktop-sdk-dakota" in fdsdk
-    assert "51.1-36-g8a89846df11e86cee57c728a86a247e61d604b84" in gnome
+    assert "track: gnome-51" in gnome
+    assert re.search(r"^  ref: 51\.\d+(-\d+)?-g[0-9a-f]{40}$", gnome, re.M)
     assert "x86_64_v3: false" in fdsdk and "x86_64_v3: false" in gnome
     assert (REPO / "patches/gnome-build-meta/0100-generated-boot-keys-mr-4289.patch").is_file()
     assert not (REPO / "patches/gnome-build-meta/4289.patch").exists()
