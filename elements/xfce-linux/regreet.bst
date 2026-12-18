@@ -1,11 +1,7 @@
 kind: manual
 description: |
   regreet — GTK4 greeter for greetd, themed for XFCE Linux (ADR 0001,
-  tuna-os/xfce-linux#39). Meant to run under cage until xfwl4 can host it
-  directly, per the ADR — but this repo doesn't package cage yet (it
-  needs wlroots, unavailable in freedesktop-sdk/gnome-build-meta; see
-  deps.bst). This element builds and installs the binary regardless,
-  since it's independently useful to have ready, but nothing launches it.
+  tuna-os/xfce-linux#39). greetd launches it under weston's kiosk shell.
 
 # buildsystem-make brings the C toolchain (gcc/binutils) into the build
 # sandbox. rustc drives linking through clang, and without binutils' `ld`

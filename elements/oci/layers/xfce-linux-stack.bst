@@ -4,8 +4,6 @@ description: XFCE Linux stack — freedesktop-sdk base plus XFCE desktop
 depends:
   # XFCE Linux dependencies and applications
   - xfce-linux/deps.bst
-  # gnome-build-meta gnomeos stack (provides freedesktop-sdk base)
-  - gnome-build-meta.bst:oci/gnomeos/stack.bst
   # Branding from tunaos.toml (scripts/render-branding.sh). Last, so the
   # os-release, /etc/issue, fastfetch and plymouthd.defaults here replace
   # GNOME OS's in the layer.
@@ -23,29 +21,12 @@ public:
       - ln -s var/opt /opt
       - ln -s var/mnt /mnt
       - ln -s var/srv /srv
-      # Disable GNOME services that interfere with XFCE
-      - systemctl disable gnome-initial-setup || true
-      - systemctl enable gdm || true
-      # Skip GNOME Initial Setup for new users
-      - mkdir -p /etc/skel/.config
-      - touch /etc/skel/.config/gnome-initial-setup-done
-      # Force remove initial-setup autostart
-      - rm -f /usr/share/applications/gnome-initial-setup.desktop
-      - rm -f /etc/xdg/autostart/gnome-initial-setup.desktop
-      - rm -f /usr/share/gnome-session/sessions/gnome-initial-setup.session
-      # Configure GDM for XFCE: the xfwl4 session is the default, and nobody
-      # logs in automatically. The image ships no user account (brussels#342);
-      # the installer creates the first one, and the live medium writes its
-      # own autologin for liveuser.
-      - mkdir -p /etc/gdm
-      - |
-        cat > /etc/gdm/custom.conf <<EOF
-        [daemon]
-        DefaultSession=xfwl4
-
-        [debug]
-        Enable=true
-        EOF
+      # greetd + regreet (hosted by weston's kiosk shell) is the display
+      # manager. The image ships no user account (brussels#342); the
+      # installer creates the first one, and the live medium writes its own
+      # initial_session for liveuser.
+      - systemctl enable greetd || true
+      - systemctl set-default graphical.target || true
       # Enable SSH
       #
       # No authorized_keys and no PermitRootLogin override are baked in here.

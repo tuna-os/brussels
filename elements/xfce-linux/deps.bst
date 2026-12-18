@@ -8,8 +8,34 @@ description: |
   XFCE Linux desktop stack dependencies and applications.
 
 depends:
-  # gnome-build-meta base (provides freedesktop-sdk infrastructure)
-  - gnome-build-meta.bst:gnomeos-deps/deps.bst
+  # ── Hand-picked OS services (structure follows projectbluefin/dakota) ──
+  # No GNOME Shell, mutter, GDM, gnome-session, g-s-d or sdk-platform.
+  - gnome-build-meta.bst:gnomeos/filesystem.bst
+  - gnome-build-meta.bst:gnomeos/linux.bst
+  - gnome-build-meta.bst:gnomeos/initramfs.bst
+  - freedesktop-sdk.bst:components/linux-firmware.bst
+  - freedesktop-sdk.bst:components/systemd.bst
+  - freedesktop-sdk.bst:components/dracut.bst
+  - gnomeos-deps/bootc.bst
+  - gnome-build-meta.bst:core-deps/plymouth.bst
+  - gnome-build-meta.bst:core-deps/NetworkManager.bst
+  - gnome-build-meta.bst:core-deps/accountsservice.bst
+  - gnome-build-meta.bst:core-deps/upower.bst
+  - gnome-build-meta.bst:core-deps/polkit.bst
+  - gnome-build-meta.bst:core-deps/pipewire.bst
+  - gnome-build-meta.bst:core-deps/wireplumber.bst
+  - gnome-build-meta.bst:core/xdg-desktop-portal.bst
+  - gnome-build-meta.bst:core-deps/xdg-desktop-portal-gtk.bst
+  # fwupd itself; NOT gnomeos/fwupd-efi-signed (needs boot-keys/VENDOR.key)
+  - gnome-build-meta.bst:core-deps/fwupd.bst
+  - freedesktop-sdk.bst:components/openssh.bst
+  - freedesktop-sdk.bst:components/flatpak.bst
+  - core/mesa-default.bst
+
+  # ── Login: greetd + regreet hosted by weston's kiosk shell ─
+  - xfce-linux/greetd.bst
+  - xfce-linux/regreet.bst
+  - freedesktop-sdk.bst:components/weston.bst
 
   # ── XFCE Desktop Stack (from our monorepo) ─────────────
   - xfce-linux/xfce-linux-cluster.bst

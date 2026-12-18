@@ -65,7 +65,9 @@ def test_the_layer_makes_no_whiteouts_and_still_requires_xfwl4():
 
 def test_the_default_session_is_xfwl4_and_nobody_logs_in_automatically():
     conf = stack_commands()
-    assert "DefaultSession=xfwl4" in conf
+    greetd = (REPO / "elements" / "xfce-linux" / "greetd.bst").read_text()
+    assert 'session = "xfwl4"' in greetd
+    assert "initial_session" not in greetd
     assert "AutomaticLogin" not in conf
     assert "AutomaticLogin" not in script()
 

@@ -262,7 +262,7 @@ def test_iso_signing_preserves_detached_outputs_with_cosign3():
 
 
 def test_session_smoke_marker_and_gate():
-    """live-ready only proves GDM started. The session smoke marker proves
+    """live-ready only proves greetd started. The session smoke marker proves
     the autologin xfwl4 session came up, and build-iso.yml must gate on it
     (not on the FAILED token, which only carries diagnostics)."""
     assert "XFCE_LINUX_SESSION_READY" in CONFIGURE_LIVE
@@ -274,21 +274,21 @@ def test_session_smoke_marker_and_gate():
 
 
 def test_live_session_name_comes_from_the_payload_image():
-    """The live ISO must not name a GDM session the payload image lacks.
+    """The live ISO must not name a greetd session the payload image lacks.
 
     The ISO is built from the last published image. That image called the
     session xfce-wayland before the source build and xfwl4 after it. With a
-    fixed name that the image does not have, GDM logs the live user into the
-    GNOME session with no error (run 45545036042: GNOME Shell on screen, no
+    fixed name that the image does not have, greetd would not find it and no
+    session with no error (run 45545036042: GNOME Shell on screen, no
     XFCE_LINUX_SESSION_READY). configure-live.sh must pick the name from the
     image and stop when the image has no XFCE Wayland session.
     """
     text = (REPO / "xfce-linux" / "src" / "configure-live.sh").read_text()
     assert "for candidate in xfwl4 xfce-wayland; do" in text
     assert "/usr/share/wayland-sessions/${candidate}.desktop" in text
-    assert "DefaultSession=${LIVE_SESSION}" in text
+    assert "[initial_session]" in text and "LIVE_EXEC" in text
     assert "Session=${LIVE_SESSION}" in text and "XSession=${LIVE_SESSION}" in text
-    # No fixed session name is left in the GDM or AccountsService config.
+    # No fixed session name is left in the greetd or AccountsService config.
     assert "DefaultSession=xfwl4" not in text and "\nSession=xfwl4" not in text
     # A payload with neither session stops the build.
     block = text[text.index('if [ -z "${LIVE_SESSION}" ]; then') :][:300]

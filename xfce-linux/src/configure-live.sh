@@ -4,7 +4,7 @@
 # Runs inside the final xfce-linux container stage with:
 #   --cap-add sys_admin --security-opt label=disable
 #
-# This script handles: live user, GDM autologin into XFCE Wayland session,
+# This script handles: live user, greetd autologin into XFCE Wayland session,
 # tuna-installer autostart, and live-environment hardening.
 
 set -exo pipefail
@@ -112,10 +112,10 @@ mkdir -p /home/liveuser/.config
 touch /home/liveuser/.config/gnome-initial-setup-done
 chown -R liveuser:liveuser /home/liveuser/.config
 
-# ── GDM autologin into XFCE Wayland session ───────────────────────────────────
+# ── greetd autologin into XFCE Wayland session ───────────────────────────────────
 # xfce-linux ships the xfwl4 session (wayland-sessions/xfwl4.desktop) as the
 # default GDM session.
-# DefaultSession must be set so GDM launches XFCE and not GNOME.
+# greetd's initial_session logs liveuser straight in.
 #
 # The session name must exist in the payload image. The image called it
 # xfce-wayland before the source build (#300) and xfwl4 after it, and the ISO
@@ -136,14 +136,21 @@ if [ -z "${LIVE_SESSION}" ]; then
     exit 1
 fi
 echo "Live session: ${LIVE_SESSION}"
-mkdir -p /etc/gdm
-cat > /etc/gdm/custom.conf << GDMEOF
-[daemon]
-AutomaticLoginEnable=True
-AutomaticLogin=liveuser
-DefaultSession=${LIVE_SESSION}
-WaylandEnable=True
-GDMEOF
+LIVE_EXEC="$(sed -n 's/^Exec=//p' "/usr/share/wayland-sessions/${LIVE_SESSION}.desktop" | head -n1)"
+test -n "${LIVE_EXEC}"
+mkdir -p /etc/greetd
+cat > /etc/greetd/config.toml << GREETDEOF
+[terminal]
+vt = 1
+
+[default_session]
+command = "weston --shell=kiosk-shell.so -- /usr/bin/regreet"
+user = "greeter"
+
+[initial_session]
+command = "${LIVE_EXEC}"
+user = "liveuser"
+GREETDEOF
 
 # Tell AccountsService that liveuser should use the xfwl4 session.
 # Without this, GDM may fall back to whatever session was last used globally.

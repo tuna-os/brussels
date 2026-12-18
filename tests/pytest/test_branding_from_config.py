@@ -73,9 +73,9 @@ def test_the_image_installs_the_generated_files():
     assert "path: files/branding/generated/rootfs" in branding
     os_release = (REPO / "elements/oci/os-release.bst").read_text()
     assert "path: files/branding/generated/os-release" in os_release
-    # After the gnomeos stack, so these replace GNOME OS's files in the layer.
+    # Last in the stack's dependencies, after the XFCE deps.
     stack = (REPO / "elements/oci/layers/xfce-linux-stack.bst").read_text()
-    gnomeos = stack.index("gnome-build-meta.bst:oci/gnomeos/stack.bst")
+    gnomeos = stack.index("- xfce-linux/deps.bst")
     assert stack.index("- oci/os-release.bst") > gnomeos
     assert stack.index("- xfce-linux/branding.bst") > gnomeos
     env = branding_env()

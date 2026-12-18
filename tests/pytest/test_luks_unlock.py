@@ -34,29 +34,23 @@ class TestLuksUnlock(unittest.TestCase):
         result = luks_unlock.qemu_check_serial("dummy.log")
         self.assertEqual(result, "plymouth")
 
-    @patch("builtins.open", new_callable=mock_open, read_data="[  OK  ] Started gdm.service - GNOME Display Manager.")
-    def test_qemu_check_serial_gdm_started(self, mock_file):
-        # Check that it identifies "gdm" when service starts
+    @patch("builtins.open", new_callable=mock_open, read_data="[  OK  ] Started greetd.service - Greeter Daemon.")
+    def test_qemu_check_serial_greetd_started(self, mock_file):
+        # Check that it identifies "greetd" when service starts
         result = luks_unlock.qemu_check_serial("dummy.log")
-        self.assertEqual(result, "gdm")
+        self.assertEqual(result, "greetd")
 
-    @patch("builtins.open", new_callable=mock_open, read_data="Started GNOME Display Manager.")
-    def test_qemu_check_serial_gdm_display_manager(self, mock_file):
-        # Check that it identifies "gdm" with alternate display manager string
+    @patch("builtins.open", new_callable=mock_open, read_data="Started Greeter Daemon.")
+    def test_qemu_check_serial_greetd_display_manager(self, mock_file):
+        # Check that it identifies "greetd" with alternate display manager string
         result = luks_unlock.qemu_check_serial("dummy.log")
-        self.assertEqual(result, "gdm")
+        self.assertEqual(result, "greetd")
 
-    @patch("builtins.open", new_callable=mock_open, read_data="\x1b[1;31m  OK  ] Started \x1b[0m\ngdm.service\n- GNOME Display…")
-    def test_qemu_check_serial_gdm_with_ansi_escapes(self, mock_file):
+    @patch("builtins.open", new_callable=mock_open, read_data="\x1b[1;31m  OK  ] Started \x1b[0m\ngreetd.service\n- Greeter Daemon…")
+    def test_qemu_check_serial_greetd_with_ansi_escapes(self, mock_file):
         # Check that it strips ANSI escape codes and collapses whitespace
         result = luks_unlock.qemu_check_serial("dummy.log")
-        self.assertEqual(result, "gdm")
-
-    @patch("builtins.open", new_callable=mock_open, read_data="[  OK  ] Started gnome-initial-setup.service - GNOME Initial Setup.")
-    def test_qemu_check_serial_gnome_initial_setup(self, mock_file):
-        # Check that it identifies "gnome-initial-setup"
-        result = luks_unlock.qemu_check_serial("dummy.log")
-        self.assertEqual(result, "gnome-initial-setup")
+        self.assertEqual(result, "greetd")
 
     @patch("builtins.open", new_callable=mock_open, read_data="Entering emergency mode. Exit shell to continue.")
     def test_qemu_check_serial_emergency_mode(self, mock_file):
@@ -75,8 +69,8 @@ class TestLuksUnlock(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             log = os.path.join(tmp, "serial.log")
             with open(log, "wb") as f:
-                f.write(b"\xff\xfe noise\n[  OK  ] Started gdm.service - GNOME Display Manager.\n")
-            self.assertEqual(luks_unlock.qemu_check_serial(log), "gdm")
+                f.write(b"\xff\xfe noise\n[  OK  ] Started greetd.service - Greeter Daemon.\n")
+            self.assertEqual(luks_unlock.qemu_check_serial(log), "greetd")
 
     # ── virsh_dhcp_ip Tests ────────────────────────────────────────────────────
 
@@ -569,14 +563,14 @@ class TestQemuCheckSerialEdgeCases(unittest.TestCase):
         finally:
             os.unlink(path)
 
-    def test_ansi_stripped_for_gnome_initial_setup(self):
+    def test_ansi_stripped_for_greetd(self):
         ansi_line = (
             "\x1b[32m  OK  \x1b[0m] Started "
-            "\x1b[1mgnome-initial-setup\x1b[0m.service\n"
+            "\x1b[1mgreetd\x1b[0m.service\n"
         )
         path = self._write(ansi_line)
         try:
-            self.assertEqual(luks_unlock.qemu_check_serial(path), "gnome-initial-setup")
+            self.assertEqual(luks_unlock.qemu_check_serial(path), "greetd")
         finally:
             os.unlink(path)
 
@@ -737,12 +731,12 @@ class TestRunQemu(unittest.TestCase):
     @patch("luks_unlock.qemu_screendump")
     @patch("luks_unlock.qemu_check_serial")
     @patch("time.sleep")
-    def test_serial_plymouth_then_gnome_initial_setup_exits_zero(
+    def test_serial_plymouth_then_greetd_exits_zero(
         self, mock_sleep, mock_serial, mock_dump, mock_send, mock_copy
     ):
         # Search loop: serial reports "plymouth" immediately → send passphrase.
-        # Post-passphrase loop: serial reports "gnome-initial-setup" → success.
-        mock_serial.side_effect = ["plymouth", "gnome-initial-setup"]
+        # Post-passphrase loop: serial reports "greetd" → success.
+        mock_serial.side_effect = ["plymouth", "greetd"]
         mock_dump.return_value = (1.0, "deadbeef")
         with patch("time.time", side_effect=range(0, 20)):
             with self.assertRaises(SystemExit) as cm:
@@ -755,10 +749,10 @@ class TestRunQemu(unittest.TestCase):
     @patch("luks_unlock.qemu_screendump")
     @patch("luks_unlock.qemu_check_serial")
     @patch("time.sleep")
-    def test_serial_plymouth_then_gdm_waits_then_exits_zero(
+    def test_serial_plymouth_then_greetd_waits_then_exits_zero(
         self, mock_sleep, mock_serial, mock_dump, mock_send, mock_copy
     ):
-        mock_serial.side_effect = ["plymouth", "gdm"]
+        mock_serial.side_effect = ["plymouth", "greetd"]
         mock_dump.return_value = (2.0, "cafefeed")
         with patch("time.time", side_effect=range(0, 20)):
             with self.assertRaises(SystemExit) as cm:

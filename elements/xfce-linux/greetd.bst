@@ -3,11 +3,9 @@ description: |
   greetd — minimal, flexible login manager daemon. Session-manager half of
   the greetd + regreet Wayland greeter stack (ADR 0001, tuna-os/xfce-linux#39).
 
-  Built but NOT activated by this element: greetd.service is installed
-  disabled, and GDM remains the active display manager (xfce-linux-stack.bst
-  unchanged). Switching the live ISO / default session over to greetd is a
-  separate follow-up, once this survives the LUKS e2e's login-path assertions
-  per the issue's own phased plan.
+  greetd is the display manager. It runs regreet inside weston's kiosk
+  shell (weston is packaged by freedesktop-sdk). The stack
+  element enables greetd.service.
 
 # buildsystem-make brings the C toolchain (gcc/binutils) into the build
 # sandbox. rustc drives linking through clang, and without binutils' `ld`
@@ -25,6 +23,7 @@ depends:
 - freedesktop-sdk.bst:components/linux-pam.bst
 - freedesktop-sdk.bst:components/linux-pam-base.bst
 - freedesktop-sdk.bst:components/systemd.bst
+- freedesktop-sdk.bst:components/weston.bst
 
 sources:
 - kind: git_repo
@@ -302,23 +301,21 @@ config:
     install -m 0755 greetd/target/release/agreety "%{install-root}/usr/bin/agreety"
     install -m 0644 greetd/greetd.service "%{install-root}/usr/lib/systemd/system/greetd.service"
 
-    # NOT FUNCTIONAL YET: this launches regreet under `cage`, which this
-    # repo doesn't package (cage needs wlroots, unavailable in
-    # freedesktop-sdk or gnome-build-meta — see deps.bst's comment). Kept
-    # as the intended config rather than something bogus, since greetd.service
-    # ships disabled and nothing exercises this file yet — but don't expect
-    # it to actually start a session until a compositor is sorted out.
+    # regreet runs under weston's kiosk shell. regreet's own config (below)
+    # defaults it to the xfwl4 session.
     cat > "%{install-root}%{sysconfdir}/greetd/config.toml" <<'EOF'
     [terminal]
     vt = 1
 
     [default_session]
-    command = "cage -s -- /usr/bin/regreet"
+    command = "weston --shell=kiosk-shell.so -- /usr/bin/regreet"
     user = "greeter"
+    EOF
 
-    [initial_session]
-    command = "cage -s -- /usr/bin/regreet"
-    user = "greeter"
+    cat > "%{install-root}%{sysconfdir}/greetd/regreet.toml" <<'EOF'
+    [default_session]
+    # Preselect the XFCE Wayland session
+    session = "xfwl4"
     EOF
 
     # PAM stack: mirrors sddm.bst's rewrite target in this org's images —

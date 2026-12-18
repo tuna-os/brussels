@@ -156,8 +156,8 @@ def test_session_is_upstream_xfwl4_entry():
     session = (ELEMENTS_DIR / "xfce4-session.bst").read_text()
     assert 'rm -f "%{install-root}%{datadir}/wayland-sessions/xfce-wayland.desktop"' in session
     stack = REPO / "elements" / "oci" / "layers" / "xfce-linux-stack.bst"
-    text = stack.read_text()
-    assert "DefaultSession=xfwl4" in text, stack
+    text = (ELEMENTS_DIR / "greetd.bst").read_text()
+    assert 'session = "xfwl4"' in text
     assert "Session=xfce-wayland" not in text, stack
     # The live ISO is built from the last published image, which can still
     # carry the old name. configure-live.sh prefers xfwl4 and takes

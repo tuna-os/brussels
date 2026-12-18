@@ -157,7 +157,7 @@ def qemu_send_passphrase(sock: str, passphrase: str):
 
 
 def qemu_check_serial(serial_log: str) -> str:
-    """Return 'plymouth', 'gdm', 'emergency', or '' if no marker yet.
+    """Return 'plymouth', 'greetd', 'emergency', or '' if no marker yet.
 
     Checks for systemd unit messages that appear on the serial console when the
     installed system has console=ttyS0 in its kernel cmdline.
@@ -172,18 +172,16 @@ def qemu_check_serial(serial_log: str) -> str:
     except OSError:
         return ""
     # Strip ANSI escape codes and collapse whitespace so that systemd status
-    # lines like "  OK  ] Started \n<ESC>gdm.service\n<ESC>- GNOME Display…"
+    # lines like "  OK  ] Started \n<ESC>greetd.service\n<ESC>- Greeter daemon…"
     # become searchable as a single string.
     content = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', raw)
     content_flat = ' '.join(content.split())
     if "emergency mode" in content or "emergency shell" in content:
         return "emergency"
     # systemd serial output (ANSI-stripped, whitespace-collapsed):
-    #   "OK ] Started gdm.service - GNOME Display Manager."
-    if "Started gnome-initial-setup" in content_flat:
-        return "gnome-initial-setup"
-    if "Started gdm.service" in content_flat or "Started GNOME Display Manager" in content_flat:
-        return "gdm"
+    #   "OK ] Started greetd.service - Greeter Daemon."
+    if "Started greetd.service" in content_flat or "Started Greeter Daemon" in content_flat:
+        return "greetd"
     # Plymouth passphrase prompt — no ANSI codes, plain text on serial.
     if "Please enter passphrase for disk" in raw:
         return "plymouth"
@@ -355,26 +353,18 @@ def run_qemu(monitor_sock: str, passphrase: str, serial_log: str):
                 flush=True,
             )
 
-        # Primary success path: serial log confirms gnome-initial-setup or GDM.
-        # gnome-initial-setup fires after GDM — screenshot taken immediately.
-        # If only GDM is seen, wait 30s as a fallback in case g-i-s is slow.
-        if result == "gnome-initial-setup":
-            print("[luks-unlock] gnome-initial-setup started (serial confirmed) — taking screenshot", flush=True)
-            brightness, md5 = qemu_screendump(monitor_sock, snap)
-            print(f"[luks-unlock] RESULT: boot succeeded (g-i-s confirmed via serial, brightness={brightness:.2f})", flush=True)
-        elif result == "gdm":
-            print(
-                "[luks-unlock] GDM started — waiting 30s for gnome-initial-setup...",
-                flush=True,
-            )
+        # Primary success path: serial log confirms greetd started. Give
+        # the regreet screen 30s to render before the final screenshot.
+        if result == "greetd":
+            print("[luks-unlock] greetd started — waiting 30s for regreet...", flush=True)
             time.sleep(30)
             brightness, md5 = qemu_screendump(monitor_sock, snap)
             print(
                 f"[luks-unlock] RESULT: boot succeeded"
-                f" (GDM confirmed via serial, brightness={brightness:.2f})",
+                f" (greetd confirmed via serial, brightness={brightness:.2f})",
                 flush=True,
             )
-        if result in ("gnome-initial-setup", "gdm"):
+        if result == "greetd":
             try:
                 import shutil
                 shutil.copy2(snap, "/tmp/luks-screenshot-final.ppm")
