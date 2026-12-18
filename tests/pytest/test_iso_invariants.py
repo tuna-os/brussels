@@ -262,7 +262,7 @@ def test_iso_signing_preserves_detached_outputs_with_cosign3():
 
 
 def test_session_smoke_marker_and_gate():
-    """live-ready only proves greetd started. The session smoke marker proves
+    """live-ready only proves the display manager started. The session smoke marker proves
     the autologin xfwl4 session came up, and build-iso.yml must gate on it
     (not on the FAILED token, which only carries diagnostics)."""
     assert "XFCE_LINUX_SESSION_READY" in CONFIGURE_LIVE
@@ -274,7 +274,7 @@ def test_session_smoke_marker_and_gate():
 
 
 def test_live_session_name_comes_from_the_payload_image():
-    """The live ISO must not name a greetd session the payload image lacks.
+    """The live ISO must take its session name from the payload image, not hard-code one.
 
     The ISO is built from the last published image. That image called the
     session xfce-wayland before the source build and xfwl4 after it. With a
