@@ -27,10 +27,24 @@ def test_theme_ships_only_gtk_xfwm4_and_notifyd_themes():
     # No icon or cursor theme, sound, font, Plymouth theme or wallpaper is copied.
     for unwanted in ("Icons/", "Cursors/", "sounds/", "Plymouth", "Extras/", "Fonts/", "colorschemes"):
         assert unwanted not in script, unwanted
-    for removed in ("misc", "branding_W95", "throbber"):
+    for removed in (
+        "misc",
+        "branding_*.png",
+        "status_badge_c95.png",
+        "hglass_f*.png",
+        "Wait.png",
+        "throbber",
+        "thunar-throbber.css",
+    ):
         assert removed in script, removed
+    assert "process-working-symbolic" in script
+    assert "IconTheme=Adwaita" in script
+    assert "CursorTheme=Adwaita" in script
     # The audits that fail the build.
     assert "artwork that must not ship is installed" in script
+    assert "removed artwork still present" in script
+    assert "CSS still references removed artwork" in script
+    assert "index.theme still mentions Windows" in script
     assert "still names itself" in script
 
 
@@ -70,3 +84,24 @@ def test_theme_license_is_in_the_image():
     assert "Version 3, 29 June 2007" in (licenses / "GPL-3.0.txt").read_text()
     assert "Chicago95" in (licenses / "NOTICE").read_text()  # upstream credit stays
     assert "licenses/brussels-retro/CREDITS" in _script()
+
+
+def test_thunar_css_edit_keeps_comments_balanced(tmp_path):
+    """The throbber import closes a commented-out block; removing it must not leave it open."""
+    import subprocess
+
+    line = next(l for l in _script().splitlines() if "gtk-3.0/apps/thunar.css" in l and l.strip().startswith("sed"))
+    css = tmp_path / "thunar.css"
+    css.write_text(
+        '.a { color: red; }\n'
+        '/*  You can enable the spin button theme\n'
+        '    .thunar menubar > menuitem:last-child {\n  margin: 0;\n}\n'
+        '@import url("thunar-throbber.css");*/\n'
+        'image { -gtk-icon-source: url("assets/status_badge_c95.png"); }\n'
+        '.thunar notebook { color: blue; }\n'
+    )
+    subprocess.run(["bash", "-c", line.replace('"$t/gtk-3.0/apps/thunar.css"', f'"{css}"')], check=True)
+    out = css.read_text()
+    assert out.count("/*") == out.count("*/")
+    assert "thunar-throbber" not in out and "status_badge_c95" not in out
+    assert ".thunar notebook" in out
