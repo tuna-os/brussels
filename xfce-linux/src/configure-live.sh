@@ -116,7 +116,9 @@ chown -R liveuser:liveuser /home/liveuser/.config
 # xfce-linux ships the xfwl4 session (wayland-sessions/xfwl4.desktop).
 # The ISO is built from the last PUBLISHED image, which is either GDM-based
 # (older) or greetd-based (composed image). The display manager is chosen by
-# what the payload contains: greetd's initial_session, or GDM's AutomaticLogin.
+# what the payload contains: greetd's initial_session, or GDM's AutomaticLogin
+# (with FallbackSession set, since GDM reads that key rather than
+# DefaultSession for a user with no saved session).
 #
 # The session name must exist in the payload image. The image called it
 # xfce-wayland before the source build (#300) and xfwl4 after it, and the ISO
@@ -167,6 +169,7 @@ else
 [daemon]
 AutomaticLoginEnable=True
 AutomaticLogin=liveuser
+FallbackSession=${LIVE_SESSION}
 DefaultSession=${LIVE_SESSION}
 WaylandEnable=True
 GDMEOF

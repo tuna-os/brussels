@@ -293,10 +293,17 @@ def test_live_session_name_comes_from_the_payload_image():
     assert "if [ -f /usr/lib/systemd/system/greetd.service ]; then" in text
     assert text.index("greetd.service ]; then") < text.index("/etc/greetd/config.toml") < text.index("else\n    DISPLAY_MANAGER=gdm")
     gdm = text[text.index("DISPLAY_MANAGER=gdm") :]
-    for line in ("AutomaticLoginEnable=True", "AutomaticLogin=liveuser", "DefaultSession=${LIVE_SESSION}", "WaylandEnable=True"):
+    for line in (
+        "AutomaticLoginEnable=True",
+        "AutomaticLogin=liveuser",
+        "FallbackSession=${LIVE_SESSION}",
+        "DefaultSession=${LIVE_SESSION}",
+        "WaylandEnable=True",
+    ):
         assert line in gdm
     assert "/etc/gdm/custom.conf" in gdm
     assert 'echo "Display manager configured: ${DISPLAY_MANAGER}"' in text
+    assert "FallbackSession=xfwl4" not in text
     assert "Session=${LIVE_SESSION}" in text and "XSession=${LIVE_SESSION}" in text
     # No fixed session name is left in the greetd or AccountsService config.
     assert "DefaultSession=xfwl4" not in text and "\nSession=xfwl4" not in text
