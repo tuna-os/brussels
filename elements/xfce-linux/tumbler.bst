@@ -23,4 +23,4 @@ sources:
 - kind: git_repo
   url: xfce:xfce/tumbler.git
   track: tumbler-4.21.*
-  ref: tumbler-4.21.1-0-g821c7fe0a4c99c424f688116143e3d5757b35e5f
+  ref: tumbler-4.21.2-0-g9f5a226676fee4e8d75296d074df9e3086a8cad2

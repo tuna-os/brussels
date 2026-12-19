@@ -30,7 +30,7 @@ sources:
 - kind: git_repo
   url: xfce:xfce/xfce4-panel.git
   track: xfce4-panel-4.21.*
-  ref: xfce4-panel-4.21.3-0-g76eac3b790ba72481f6e39f88e51589f38605efb
+  ref: xfce4-panel-4.21.4-0-g96fc81547112e3fc93a99bfc330cd0cd9ee2a3e2
 
 # Fail the build instead of silently dropping Wayland support: these
 # features are "auto" upstream and switch off when gtk-layer-shell is absent.

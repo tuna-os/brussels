@@ -27,7 +27,7 @@ sources:
 - kind: git_repo
   url: xfce:xfce/libxfce4windowing.git
   track: libxfce4windowing-*
-  ref: libxfce4windowing-4.20.7-0-ge288652b65a103c64161307281116b838c5df643
+  ref: libxfce4windowing-4.21.0-0-gdae198e1dbf766f1c0de943724faaee65b207333
 # git_repo does not fetch submodules; the meson build reads these protocol XMLs.
 - kind: git_module
   url: freedesktop:wlroots/wlr-protocols.git
@@ -36,4 +36,4 @@ sources:
 - kind: git_module
   url: xfce:xfce/xfce-wayland-protocols.git
   path: protocols/xfce-wayland-protocols
-  ref: 55dbf3e3d2a91b525c528c0dd4c1a7805a99364b
+  ref: c3fdcd6711c114733f3589ac92661f225a62c3d8
