@@ -62,6 +62,7 @@ container target payload_ref="":
         --build-arg BASE_IMAGE="${BASE_IMAGE}" \
         --build-arg DEBUG={{debug}} \
         --build-arg INSTALLER_CHANNEL={{installer_channel}} \
+        --build-context branding=./files/branding/generated \
         -t {{target}}-installer ./{{target}}
 
 # Build the Debian-based ISO assembly container for the given target.
@@ -259,10 +260,6 @@ boot-iso-vnc target:
 #   just luks-boot-qemu-installed xfce-linux  # reboot QEMU into installed disk
 #   just luks-unlock-qemu xfce-linux          # send passphrase via QEMU monitor
 
-# Path to a local fisherman checkout for bootcDirect (ostree) installs; unused
-# on the default composefs path.
-fisher_repo := ""
-
 # QEMU memory (MiB) / vCPUs for the e2e test VMs.
 qemu-mem := "8192"
 qemu-smp := "4"
@@ -398,7 +395,7 @@ luks-boot-qemu-live target:
 
 # Run fisherman LUKS install via SSH into the live QEMU VM.
 luks-install-qemu target:
-    ./scripts/luks-install-qemu.sh "{{target}}" "{{luks-passphrase}}" "{{luks-qemu-ssh-port}}" "{{luks-qemu-monitor-live}}" "{{fisher_repo}}"
+    ./scripts/luks-install-qemu.sh "{{target}}" "{{luks-passphrase}}" "{{luks-qemu-ssh-port}}" "{{luks-qemu-monitor-live}}"
 
 # Boot the installed disk in QEMU (no ISO). Called after luks-install-qemu.
 luks-boot-qemu-installed target:
@@ -520,7 +517,7 @@ plain-test-qemu target installer_channel="stable":
 
 # Run fisherman plain (no-encryption) install via SSH into the live QEMU VM.
 plain-install-qemu target:
-    ./scripts/plain-install-qemu.sh "{{target}}" "{{luks-qemu-ssh-port}}" "{{luks-qemu-monitor-live}}" "{{fisher_repo}}"
+    ./scripts/plain-install-qemu.sh "{{target}}" "{{luks-qemu-ssh-port}}" "{{luks-qemu-monitor-live}}"
 
 # Wait for the installed disk to boot to a ready state. No passphrase to
 # handle here (that's the whole point of the plain path) — just watch serial
@@ -547,6 +544,16 @@ plain-wait-boot target:
         fi
         if grep -qE "Started gdm\.service|Started GNOME Display Manager|Started gnome-initial-setup" <<<"$FLAT"; then
             echo "Installed system booted successfully"
+            # The branding contract (tunaos.toml, xfce-linux/branding.bst) prints
+            # its verdict at boot. A FAIL fails the test. An image built before
+            # the contract prints none (PRs install the published image), so a
+            # missing verdict is reported; build-iso.yml blocks on it.
+            VERDICT="$(grep -aoE 'TUNAOS_BRANDING_(OK|FAIL)[^ ]*( [a-z_]+=[^ ]+)*' <<<"$FLAT" | tail -1 || true)"
+            echo "branding: ${VERDICT:-absent}"
+            if [[ "$VERDICT" == TUNAOS_BRANDING_FAIL* ]]; then
+                echo "ERROR: the installed system does not show the brand tunaos.toml gives it"
+                exit 1
+            fi
             sudo python3 "{{target}}/src/luks-unlock.py" wait-live \
                 "{{plain-qemu-monitor-installed}}" "/tmp/plain-screenshot-final.ppm" || true
             bash "{{target}}/src/show-screenshot.sh" /tmp/plain-screenshot-final.ppm "Installed boot (plain)" || true

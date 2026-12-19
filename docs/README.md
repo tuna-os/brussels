@@ -22,6 +22,8 @@ top-level docs instead:
   release tag.
 - **[`session-and-locking.md`](session-and-locking.md)** — how a session
   starts from GDM, and how the screen locks.
+- **[`branding.md`](branding.md)** — how the image takes its name, accent
+  and splash from `tunaos.toml`, and the check of them at boot.
 - **[`retro.md`](retro.md)** — the `brussels-retro` variant
   (a classic theme on the same image), and how CI builds it.
 - **[`auto-qa-tuning.md`](auto-qa-tuning.md)** — the policy for the timeouts
@@ -29,6 +31,9 @@ top-level docs instead:
 - **[ci-and-iso-pipeline.md](ci-and-iso-pipeline.md)** — the full CI to
   image to ISO chain, with a log of past problems and fixes. Update this
   file when you fix a CI or ISO bug (see AGENTS.md's CI gate rules).
+- **[`chunkah-ownership.md`](chunkah-ownership.md)** — how the build
+  records the component of each file, so that Chunkah splits the image
+  into one layer per component
 - **[`migration-brussels.md`](migration-brussels.md)** — the rename from XFCE
   Linux, the `xfce-linux` image alias, and how to switch
 - **[`signing.md`](signing.md)** — the keyless cosign signature of the
@@ -37,7 +42,7 @@ top-level docs instead:
   [0001-wayland-greeter.md](adr/0001-wayland-greeter.md)).
 - **[technical/](technical/)** and **[reference/](reference/)** — dated
   session reports from early development (May to August 2026), kept for
-  history. Each file carries an `ste-disable-file` marker and describes a
+  history. Each file describes a
   point-in-time snapshot, not the current state. Do not treat metrics,
   "Known Issues," or completion percentages in these files as current. The
   top-level README and AGENTS.md reflect what ships today.

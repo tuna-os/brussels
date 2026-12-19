@@ -60,9 +60,16 @@ jobs:
             echo "Creating ci-screenshots branch..."
             DEFAULT=$(gh api "/repos/${REPO}" --jq '.default_branch')
             SHA=$(gh api "/repos/${REPO}/git/refs/heads/${DEFAULT}" --jq '.object.sha')
-            gh api --method POST "/repos/${REPO}/git/refs" \
+            if ! err=$(gh api --method POST "/repos/${REPO}/git/refs" \
               -f "ref=refs/heads/ci-screenshots" \
-              -f "sha=${SHA}"
+              -f "sha=${SHA}" 2>&1); then
+              if grep -qE "HTTP 403|Resource not accessible by integration" <<<"$err"; then
+                echo "Skipping ci-screenshots branch creation: read-only token (fork or bot PR)"
+                exit 0
+              fi
+              echo "$err" >&2
+              exit 1
+            fi
           fi
 
       - name: Free disk space
@@ -151,7 +158,8 @@ jobs:
             b64_file=$(mktemp)
             base64 -w0 "$png" > "$b64_file"
 
-            jq -n \
+            local put_err
+            if ! put_err=$(jq -n \
               --arg msg "LUKS E2E screenshot: ${label} (run ${RUN_ID})" \
               --rawfile content "$b64_file" \
               --arg branch "ci-screenshots" \
@@ -161,17 +169,35 @@ jobs:
               else
                 {message: $msg, content: ($content | rtrimstr("\n")), branch: $branch}
               end' | \
-              gh api --method PUT "/repos/${REPO}/contents/${path_in_repo}" --input - > /dev/null
+              gh api --method PUT "/repos/${REPO}/contents/${path_in_repo}" --input - 2>&1 >/dev/null); then
+              rm -f "$b64_file"
+              if grep -qE "HTTP 403|Resource not accessible by integration" <<<"$put_err"; then
+                echo "Skipping screenshot upload (${label}): read-only token (fork or bot PR)"
+                return 2
+              fi
+              echo "$put_err" >&2
+              return 1
+            fi
 
-            rm "$b64_file"
+            rm -f "$b64_file"
             local url="https://raw.githubusercontent.com/${REPO}/ci-screenshots/${path_in_repo}"
             echo "${out_var}=${url}" >> "$GITHUB_OUTPUT"
             echo "Published ${label} → ${url}"
           }
 
-          commit_png /tmp/luks-screenshot-live.ppm      "live-boot"  "live_url"
-          commit_png /tmp/luks-screenshot-plymouth.ppm  "plymouth"   "plymouth_url"
-          commit_png /tmp/luks-screenshot-final.ppm     "final-boot" "final_url"
+          for pair in \
+            "/tmp/luks-screenshot-live.ppm:live-boot:live_url" \
+            "/tmp/luks-screenshot-plymouth.ppm:plymouth:plymouth_url" \
+            "/tmp/luks-screenshot-final.ppm:final-boot:final_url"; do
+            IFS=':' read -r src_ppm label out_var <<<"$pair"
+            rc=0
+            commit_png "$src_ppm" "$label" "$out_var" || rc=$?
+            if [[ "$rc" -eq 2 ]]; then
+              break
+            elif [[ "$rc" -ne 0 ]]; then
+              exit "$rc"
+            fi
+          done
 
       - name: Post PR comment
         if: always() && github.event_name == 'pull_request'
@@ -213,12 +239,20 @@ jobs:
               `<sub>[Workflow run](${runUrl})</sub>`,
             ].join('\n');
 
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo:  context.repo.repo,
-              issue_number: context.payload.pull_request.number,
-              body,
-            });
+            try {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo:  context.repo.repo,
+                issue_number: context.payload.pull_request.number,
+                body,
+              });
+            } catch (err) {
+              if (Number(err?.status) === 403 || Number(err?.response?.status) === 403) {
+                core.info(`Skipping PR comment: read-only token (${err.message})`);
+                return;
+              }
+              throw err;
+            }
 
       - name: Write job summary
         if: always()

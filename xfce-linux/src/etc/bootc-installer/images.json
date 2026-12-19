@@ -3,13 +3,13 @@
   "fallback_flatpaks": [],
   "images": [
     {
-      "name": "Brussels",
+      "name": "@SIBLING_NAME@",
       "imgref": "ghcr.io/tuna-os/brussels:latest",
-      "desc": "Brussels by TunaOS — experimental Xfce Wayland desktop",
+      "desc": "@SIBLING_DESCRIPTION@",
       "icon": "resource:///org/bootcinstaller/Installer/images/aurora.png",
       "bootloader": "systemd",
       "filesystem": "ext4",
-      "composefs": false,
+      "composefs": true,
       "needs_user_creation": false,
       "flatpak_var_path": "state/os/default/var"
     }

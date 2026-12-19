@@ -15,6 +15,14 @@ build-depends:
   - filename: oci/layers/xfce-linux.bst
     config:
       location: /layer
+  # Chunkah ownership (docs/chunkah-ownership.md). Neither one enters the
+  # image: the sidecar goes next to the OCI layout, in .dakota/.
+  - filename: oci/chunkah/xfce-linux.bst
+    config:
+      location: /ownership
+  - filename: oci/chunkah-metadata-tool.bst
+    config:
+      location: /ownership-tool
 
 environment:
   LD_PRELOAD: /usr/libexec/fakecap/fakecap.so
@@ -26,6 +34,12 @@ variables:
 config:
   commands:
     - mkdir /fakecap
+    # The ownership basis must describe the staged layer exactly, before
+    # the commands below change it.
+    - |
+      python3 /ownership-tool/ownership-tool/ownership_metadata.py verify-basis \
+        --root /layer --basis /ownership/ownership/basis.json
+
     - |
       prepare-image.sh \
          --sysroot /layer \
@@ -49,9 +63,12 @@ config:
       touch /layer/etc/skel/.config/gnome-initial-setup-done
 
     - |
-      # Default to the xfwl4 session (wayland-sessions/xfwl4.desktop)
+      # Default to the xfwl4 session (wayland-sessions/xfwl4.desktop).
+      # GDM reads FallbackSession; DefaultSession is kept for older configs.
       if [ -f /layer/etc/gdm/custom.conf ]; then
         sed -i 's/DefaultSession=.*/DefaultSession=xfwl4/' /layer/etc/gdm/custom.conf
+        sed -i 's/FallbackSession=.*/FallbackSession=xfwl4/' /layer/etc/gdm/custom.conf
+        grep -q '^FallbackSession=xfwl4$' /layer/etc/gdm/custom.conf
       fi
 
     - |
@@ -77,6 +94,10 @@ config:
       dconf update /layer/etc/dconf/db
 
     - |
+      # The image's name, description and vendor come from tunaos.toml,
+      # through the branding the layer carries (xfce-linux/branding.bst).
+      for env in /layer/usr/share/*/sibling-branding.env; do . "$env"; done
+      test -n "${SIBLING_NAME:-}"
       cd "%{install-root}"
       build-oci <<EOF
       mode: oci
@@ -87,17 +108,29 @@ config:
         parent:
           image: /parent
         layer: /layer
-        comment: "Import Brussels layer"
+        comment: "Import ${SIBLING_NAME} layer"
         config:
           Labels:
             'com.github.containers.toolbox': 'true'
-            'org.opencontainers.image.title': 'Brussels'
-            'org.opencontainers.image.description': 'Brussels by TunaOS: experimental Xfce Wayland desktop with xfwl4'
-            'org.opencontainers.image.vendor': 'TunaOS'
+            'org.opencontainers.image.title': '${SIBLING_NAME}'
+            'org.opencontainers.image.description': '${SIBLING_DESCRIPTION}'
+            'org.opencontainers.image.vendor': '${TUNAOS_PROJECT_NAME}'
             'org.opencontainers.image.licenses': 'GPL-3.0'
             'org.opencontainers.image.url': 'https://github.com/tuna-os/brussels'
             'org.opencontainers.image.source': 'https://github.com/tuna-os/brussels'
             'containers.bootc': '1'
         index-annotations:
-          'org.opencontainers.image.ref.name': 'ghcr.io/tuna-os/brussels:latest'
+          'org.opencontainers.image.ref.name': '${SIBLING_IMAGE}:latest'
       EOF
+
+    # build-oci normalizes generated metadata, so bind ownership to the
+    # finished archive (all layers, the gnomeos parent too), not to /layer.
+    # The sidecar path is the one Dakota uses; `just export` reads it.
+    - |
+      python3 /ownership-tool/ownership-tool/ownership_metadata.py finalize-oci \
+        --layout "%{install-root}" --root /layer \
+        --basis /ownership/ownership/basis.json \
+        --arch "%{go-arch}" --variant default \
+        --output /ownership/final.json
+      mkdir -p "%{install-root}/.dakota"
+      cp /ownership/final.json "%{install-root}/.dakota/ownership-final.json"

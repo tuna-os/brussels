@@ -19,8 +19,6 @@ depends:
 
   # ── XFCE Session Configuration & Branding ──────────────
   - xfce-linux/session-config.bst
-  # TunaOS fastfetch branding (/etc/xdg/fastfetch/config.jsonc + lettermark)
-  - xfce-linux/fastfetch-branding.bst
   # XFCE-logo Plymouth splash (shadows the parent layer's GNOME watermark)
   - xfce-linux/plymouth-theme.bst
 

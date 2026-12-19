@@ -3,8 +3,9 @@ description: >-
   XFCE-branded Plymouth boot splash. The gnomeos parent layer already ships
   plymouth with the bgrt/spinner theme and a GNOME watermark
   (gnome-build-meta gnomeos-deps/plymouth-gnome-theme.bst); this element
-  shadows the watermark with the official XFCE logo from libxfce4ui and
-  re-asserts the theme defaults. Files in the xfce-linux OCI layer overwrite
+  shadows the watermark with the official XFCE logo from libxfce4ui.
+  tunaos.toml selects the theme (branding.plymouth); xfce-linux/branding.bst
+  installs that plymouthd.defaults. Files in the xfce-linux OCI layer overwrite
   the parent layer's at image assembly, so no bst overlap is involved.
 
 sources:
@@ -33,13 +34,6 @@ config:
     rsvg-convert -w 256 -h 256 xfce4-logo.svg -o watermark.png
     install -Dm644 watermark.png "%{install-root}%{datadir}/plymouth/themes/spinner/watermark.png"
     install -Dm644 watermark.png "%{install-root}%{datadir}/pixmaps/xfce-boot-logo.png"
-    install -d "%{install-root}%{datadir}/plymouth"
-    cat > "%{install-root}%{datadir}/plymouth/plymouthd.defaults" << 'EOF'
-    [Daemon]
-    Theme=bgrt
-    ShowDelay=0
-    DeviceTimeout=8
-    EOF
   - |
     # bootc-installed systems: boot with `splash` so plymouth shows the
     # graphical splash and LUKS passphrase prompt. Deliberately no `quiet` —
@@ -50,5 +44,4 @@ config:
 public:
   bst:
     overlap-whitelist:
-    - '%{datadir}/plymouth/plymouthd.defaults'
     - '%{datadir}/plymouth/themes/spinner/watermark.png'
