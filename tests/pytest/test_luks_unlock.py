@@ -52,6 +52,19 @@ class TestLuksUnlock(unittest.TestCase):
         result = luks_unlock.qemu_check_serial("dummy.log")
         self.assertEqual(result, "greetd")
 
+    @patch("builtins.open", new_callable=mock_open, read_data="[  OK  ] Started gdm.service - GNOME Display Manager.")
+    def test_qemu_check_serial_gdm_started(self, mock_file):
+        # GDM payload (published image before the greetd composition)
+        self.assertEqual(luks_unlock.qemu_check_serial("dummy.log"), "gdm")
+
+    @patch("builtins.open", new_callable=mock_open, read_data="Started GNOME Display Manager.")
+    def test_qemu_check_serial_gdm_display_manager(self, mock_file):
+        self.assertEqual(luks_unlock.qemu_check_serial("dummy.log"), "gdm")
+
+    @patch("builtins.open", new_callable=mock_open, read_data="[  OK  ] Started gnome-initial-setup.service")
+    def test_qemu_check_serial_gnome_initial_setup(self, mock_file):
+        self.assertEqual(luks_unlock.qemu_check_serial("dummy.log"), "gnome-initial-setup")
+
     @patch("builtins.open", new_callable=mock_open, read_data="Entering emergency mode. Exit shell to continue.")
     def test_qemu_check_serial_emergency_mode(self, mock_file):
         # Check that it identifies "emergency"
@@ -743,6 +756,38 @@ class TestRunQemu(unittest.TestCase):
                 luks_unlock.run_qemu("/tmp/sock", "secret", "/tmp/serial.log")
         self.assertEqual(cm.exception.code, 0)
         mock_send.assert_called_once_with("/tmp/sock", "secret")
+
+    @patch("shutil.copy2")
+    @patch("luks_unlock.qemu_send_passphrase")
+    @patch("luks_unlock.qemu_screendump")
+    @patch("luks_unlock.qemu_check_serial")
+    @patch("time.sleep")
+    def test_serial_plymouth_then_gdm_waits_30s_exits_zero(
+        self, mock_sleep, mock_serial, mock_dump, mock_send, mock_copy
+    ):
+        mock_serial.side_effect = ["plymouth", "gdm"]
+        mock_dump.return_value = (2.0, "cafefeed")
+        with patch("time.time", side_effect=range(0, 20)):
+            with self.assertRaises(SystemExit) as cm:
+                luks_unlock.run_qemu("/tmp/sock", "secret", "/tmp/serial.log")
+        self.assertEqual(cm.exception.code, 0)
+        mock_sleep.assert_any_call(30)
+
+    @patch("shutil.copy2")
+    @patch("luks_unlock.qemu_send_passphrase")
+    @patch("luks_unlock.qemu_screendump")
+    @patch("luks_unlock.qemu_check_serial")
+    @patch("time.sleep")
+    def test_serial_plymouth_then_initial_setup_exits_zero_without_wait(
+        self, mock_sleep, mock_serial, mock_dump, mock_send, mock_copy
+    ):
+        mock_serial.side_effect = ["plymouth", "gnome-initial-setup"]
+        mock_dump.return_value = (2.0, "cafefeed")
+        with patch("time.time", side_effect=range(0, 20)):
+            with self.assertRaises(SystemExit) as cm:
+                luks_unlock.run_qemu("/tmp/sock", "secret", "/tmp/serial.log")
+        self.assertEqual(cm.exception.code, 0)
+        self.assertFalse(any(c.args == (30,) for c in mock_sleep.call_args_list))
 
     @patch("shutil.copy2")
     @patch("luks_unlock.qemu_send_passphrase")

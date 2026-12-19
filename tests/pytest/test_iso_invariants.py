@@ -270,7 +270,9 @@ def test_session_smoke_marker_and_gate():
     for proc in ("xfwl4", "xfce4-session", "xfce4-panel", "xfdesktop"):
         assert proc in CONFIGURE_LIVE
     workflow = (REPO / ".github" / "workflows" / "build-iso.yml").read_text()
-    assert 'grep -q "XFCE_LINUX_SESSION_READY" /tmp/serial.log ||' in workflow
+    assert "scripts/live-boot-check.sh" in workflow
+    script = (REPO / "scripts" / "live-boot-check.sh").read_text()
+    assert 'grep -q "XFCE_LINUX_SESSION_READY" /tmp/serial.log ||' in script
 
 
 def test_live_session_name_comes_from_the_payload_image():

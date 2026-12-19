@@ -537,6 +537,8 @@ plain-wait-boot target:
     echo "Waiting for installed system to boot..."
     for i in $(seq 1 60); do
         LOG="$(serial)"
+        # The payload runs greetd (this composition) or GDM (the published image
+        # PR e2e runs install, until a greetd image is published); accept both.
         # systemd wraps the unit name in ANSI codes ("Started ESC[0;1;39mgreetd.service
         # ESC[0m - ...") and the serial console can split status lines, so
         # remove the codes and collapse whitespace, as luks-unlock.py does.
@@ -546,7 +548,7 @@ plain-wait-boot target:
             tail -50 <<<"$LOG"
             exit 1
         fi
-        if grep -qE "Started greetd\.service|Started Greeter Daemon|Started Login Greeter" <<<"$FLAT"; then
+        if grep -qE "Started greetd\.service|Started Greeter Daemon|Started Login Greeter|Started gdm\.service|Started GNOME Display Manager|Started gnome-initial-setup" <<<"$FLAT"; then
             echo "Installed system booted successfully"
             # The branding contract (tunaos.toml, xfce-linux/branding.bst) prints
             # its verdict at boot. A FAIL fails the test. An image built before
