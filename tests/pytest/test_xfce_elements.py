@@ -156,8 +156,17 @@ def test_session_is_upstream_xfwl4_entry():
     session = (ELEMENTS_DIR / "xfce4-session.bst").read_text()
     assert 'rm -f "%{install-root}%{datadir}/wayland-sessions/xfce-wayland.desktop"' in session
     stack = REPO / "elements" / "oci" / "layers" / "xfce-linux-stack.bst"
-    text = stack.read_text()
-    assert "DefaultSession=xfwl4" in text, stack
+    text = (ELEMENTS_DIR / "greetd.bst").read_text()
+    # regreet has no default-session key; it offers what wayland-sessions has.
+    # greetd hosts it on weston's kiosk shell, as the greeter user.
+    assert 'command = "weston --shell=kiosk-shell.so -- /usr/bin/regreet"' in text
+    assert 'user = "greeter"' in text
+    # The session regreet offers must exist: xfwl4.bst installs it.
+    assert "wayland-sessions/xfwl4.desktop" in xfwl4
+    stack_text = stack.read_text()
+    for cmd in ("systemctl enable greetd", "systemctl set-default graphical.target"):
+        line = next(l for l in stack_text.splitlines() if cmd in l and not l.lstrip().startswith("#"))
+        assert "|| true" not in line, line
     assert "Session=xfce-wayland" not in text, stack
     # The live ISO is built from the last published image, which can still
     # carry the old name. configure-live.sh prefers xfwl4 and takes

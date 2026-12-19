@@ -73,9 +73,9 @@ def test_the_image_installs_the_generated_files():
     assert "path: files/branding/generated/rootfs" in branding
     os_release = (REPO / "elements/oci/os-release.bst").read_text()
     assert "path: files/branding/generated/os-release" in os_release
-    # After the gnomeos stack, so these replace GNOME OS's files in the layer.
+    # Last in the stack's dependencies, after the XFCE deps.
     stack = (REPO / "elements/oci/layers/xfce-linux-stack.bst").read_text()
-    gnomeos = stack.index("gnome-build-meta.bst:oci/gnomeos/stack.bst")
+    gnomeos = stack.index("- xfce-linux/deps.bst")
     assert stack.index("- oci/os-release.bst") > gnomeos
     assert stack.index("- xfce-linux/branding.bst") > gnomeos
     env = branding_env()
@@ -94,5 +94,7 @@ def test_the_iso_reads_the_generated_names():
 
 
 def test_the_iso_boot_gate_requires_the_branding_verdict():
-    workflow = (REPO / ".github/workflows/build-iso.yml").read_text()
-    assert "TUNAOS_BRANDING_OK" in workflow
+    # The gate lives in scripts/live-boot-check.sh, which build-iso.yml calls.
+    assert "scripts/live-boot-check.sh" in (REPO / ".github/workflows/build-iso.yml").read_text()
+    script = (REPO / "scripts/live-boot-check.sh").read_text()
+    assert "TUNAOS_BRANDING_OK" in script

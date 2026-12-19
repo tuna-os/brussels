@@ -9,9 +9,6 @@ build-depends:
   - gnome-build-meta.bst:core-deps/dconf.bst
   - gnome-build-meta.bst:freedesktop-sdk.bst:vm/prepare-image.bst
   - oci/layers/xfce-linux-init-scripts.bst
-  - filename: gnome-build-meta.bst:oci/gnomeos/image.bst
-    config:
-      location: /parent
   - filename: oci/layers/xfce-linux.bst
     config:
       location: /layer
@@ -58,26 +55,8 @@ config:
       fi
 
     - |
-      # Skip GNOME Initial Setup for new users (use skeleton)
-      mkdir -p /layer/etc/skel/.config
-      touch /layer/etc/skel/.config/gnome-initial-setup-done
-
-    - |
-      # Default to the xfwl4 session (wayland-sessions/xfwl4.desktop).
-      # GDM reads FallbackSession; DefaultSession is kept for older configs.
-      if [ -f /layer/etc/gdm/custom.conf ]; then
-        sed -i 's/DefaultSession=.*/DefaultSession=xfwl4/' /layer/etc/gdm/custom.conf
-        sed -i 's/FallbackSession=.*/FallbackSession=xfwl4/' /layer/etc/gdm/custom.conf
-        grep -q '^FallbackSession=xfwl4$' /layer/etc/gdm/custom.conf
-      fi
-
-    - |
-      # Brussels is XFCE only. The GNOME session entries and the GNOME
-      # first-run come from the gnomeos parent image, so this layer cannot
-      # delete them (a plain rm only changes the layer, and an OCI whiteout
-      # here made `podman pull` fail on run 46247113959). `just export`
-      # removes them while it squashes the image (just/buildstream.just).
-      # The layer must at least carry the XFCE session.
+      # Brussels composes its own single layer (no gnomeos parent image),
+      # so the layer carries no GNOME session. It must carry the XFCE one.
       test -f /layer/usr/share/wayland-sessions/xfwl4.desktop
     - |
       glib-compile-schemas /layer/usr/share/glib-2.0/schemas
@@ -105,8 +84,6 @@ config:
       images:
       - os: linux
         architecture: "%{go-arch}"
-        parent:
-          image: /parent
         layer: /layer
         comment: "Import ${SIBLING_NAME} layer"
         config:
@@ -124,7 +101,7 @@ config:
       EOF
 
     # build-oci normalizes generated metadata, so bind ownership to the
-    # finished archive (all layers, the gnomeos parent too), not to /layer.
+    # finished archive (the single layer), not to /layer.
     # The sidecar path is the one Dakota uses; `just export` reads it.
     - |
       python3 /ownership-tool/ownership-tool/ownership_metadata.py finalize-oci \

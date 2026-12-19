@@ -537,7 +537,9 @@ plain-wait-boot target:
     echo "Waiting for installed system to boot..."
     for i in $(seq 1 60); do
         LOG="$(serial)"
-        # systemd wraps the unit name in ANSI codes ("Started ESC[0;1;39mgdm.service
+        # The payload runs greetd (this composition) or GDM (the published image
+        # PR e2e runs install, until a greetd image is published); accept both.
+        # systemd wraps the unit name in ANSI codes ("Started ESC[0;1;39mgreetd.service
         # ESC[0m - ...") and the serial console can split status lines, so
         # remove the codes and collapse whitespace, as luks-unlock.py does.
         FLAT="$(sed 's/\x1b\[[0-9;]*[A-Za-z]//g' <<<"$LOG" | tr -s '[:space:]' ' ')"
@@ -546,7 +548,7 @@ plain-wait-boot target:
             tail -50 <<<"$LOG"
             exit 1
         fi
-        if grep -qE "Started gdm\.service|Started GNOME Display Manager|Started gnome-initial-setup" <<<"$FLAT"; then
+        if grep -qE "Started greetd\.service|Started Greeter Daemon|Started Login Greeter|Started gdm\.service|Started GNOME Display Manager|Started gnome-initial-setup" <<<"$FLAT"; then
             echo "Installed system booted successfully"
             # The branding contract (tunaos.toml, xfce-linux/branding.bst) prints
             # its verdict at boot. A FAIL fails the test. An image built before
@@ -558,6 +560,10 @@ plain-wait-boot target:
                 echo "ERROR: the installed system does not show the brand tunaos.toml gives it"
                 exit 1
             fi
+            # TODO(brussels#160): drive scripts/greetd-login-check.py here (scp it
+            # into the installed VM, run it with sudo, require GREETD_LOGIN_OK).
+            # The plain recipe creates no user and sets no credentials, so there
+            # is no user/password to pass yet; add them to the recipe first.
             sudo python3 "{{target}}/src/luks-unlock.py" wait-live \
                 "{{plain-qemu-monitor-installed}}" "/tmp/plain-screenshot-final.ppm" || true
             bash "{{target}}/src/show-screenshot.sh" /tmp/plain-screenshot-final.ppm "Installed boot (plain)" || true

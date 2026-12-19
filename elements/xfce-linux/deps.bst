@@ -8,8 +8,39 @@ description: |
   XFCE Linux desktop stack dependencies and applications.
 
 depends:
-  # gnome-build-meta base (provides freedesktop-sdk infrastructure)
-  - gnome-build-meta.bst:gnomeos-deps/deps.bst
+  # ── Hand-picked OS services (structure follows projectbluefin/dakota) ──
+  # No GNOME Shell, mutter, GDM, gnome-session, g-s-d or sdk-platform.
+  - gnome-build-meta.bst:gnomeos/initramfs/signed-modules.bst
+  - gnome-build-meta.bst:oci/initramfs/image.bst
+  - freedesktop-sdk.bst:components/linux-firmware.bst
+  - freedesktop-sdk.bst:components/systemd.bst
+  - gnomeos-deps/bootc.bst
+  # bootc/OS plumbing that oci/gnomeos/stack.bst used to supply
+  - gnome-build-meta.bst:oci/integration/bootc-config.bst
+  - gnome-build-meta.bst:core/systemd-presets.bst
+  - gnome-build-meta.bst:gnomeos-deps/preset-all.bst
+  - freedesktop-sdk.bst:vm/config/useradd-ostree.bst
+  - freedesktop-sdk.bst:vm/config/sudo.bst
+  - gnome-build-meta.bst:oci/integration/lvm2-enable-activation.bst
+  - gnome-build-meta.bst:core-deps/plymouth.bst
+  - gnome-build-meta.bst:core-deps/NetworkManager.bst
+  - gnome-build-meta.bst:freedesktop-sdk-extra.bst:components/accountsservice.bst
+  - gnome-build-meta.bst:core-deps/upower.bst
+  - freedesktop-sdk.bst:components/polkit.bst
+  - freedesktop-sdk.bst:components/pipewire-daemon.bst
+  - freedesktop-sdk.bst:components/wireplumber.bst
+  - freedesktop-sdk.bst:components/xdg-desktop-portal.bst
+  - gnome-build-meta.bst:core-deps/xdg-desktop-portal-gtk.bst
+  # fwupd itself; NOT gnomeos/fwupd-efi-signed (needs boot-keys/VENDOR.key)
+  - gnome-build-meta.bst:core-deps/fwupd.bst
+  - freedesktop-sdk.bst:components/openssh.bst
+  - freedesktop-sdk.bst:components/flatpak.bst
+  - core/mesa-default.bst
+
+  # ── Login: greetd + regreet hosted by weston's kiosk shell ─
+  - xfce-linux/greetd.bst
+  - xfce-linux/regreet.bst
+  - freedesktop-sdk.bst:components/weston.bst
 
   # ── XFCE Desktop Stack (from our monorepo) ─────────────
   - xfce-linux/xfce-linux-cluster.bst

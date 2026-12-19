@@ -157,7 +157,12 @@ def qemu_send_passphrase(sock: str, passphrase: str):
 
 
 def qemu_check_serial(serial_log: str) -> str:
-    """Return 'plymouth', 'gdm', 'emergency', or '' if no marker yet.
+    """Return 'plymouth', 'greetd', 'gdm', 'gnome-initial-setup', 'emergency',
+    or '' if no marker yet.
+
+    The display manager depends on the payload: an image built from this
+    composition runs greetd; the published image (which PR e2e runs install)
+    may still run GDM until a greetd image is published.
 
     Checks for systemd unit messages that appear on the serial console when the
     installed system has console=ttyS0 in its kernel cmdline.
@@ -172,13 +177,17 @@ def qemu_check_serial(serial_log: str) -> str:
     except OSError:
         return ""
     # Strip ANSI escape codes and collapse whitespace so that systemd status
-    # lines like "  OK  ] Started \n<ESC>gdm.service\n<ESC>- GNOME Display…"
+    # lines like "  OK  ] Started \n<ESC>greetd.service\n<ESC>- Greeter daemon…"
     # become searchable as a single string.
     content = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', raw)
     content_flat = ' '.join(content.split())
     if "emergency mode" in content or "emergency shell" in content:
         return "emergency"
     # systemd serial output (ANSI-stripped, whitespace-collapsed):
+    #   "OK ] Started greetd.service - Greeter Daemon."
+    if "Started greetd.service" in content_flat or "Started Greeter Daemon" in content_flat:
+        return "greetd"
+    # GDM payload (published image predating the greetd composition):
     #   "OK ] Started gdm.service - GNOME Display Manager."
     if "Started gnome-initial-setup" in content_flat:
         return "gnome-initial-setup"
@@ -355,26 +364,26 @@ def run_qemu(monitor_sock: str, passphrase: str, serial_log: str):
                 flush=True,
             )
 
-        # Primary success path: serial log confirms gnome-initial-setup or GDM.
-        # gnome-initial-setup fires after GDM — screenshot taken immediately.
-        # If only GDM is seen, wait 30s as a fallback in case g-i-s is slow.
+        # Primary success path: serial log confirms a display manager
+        # started. gnome-initial-setup (GDM payload) is on screen at once;
+        # greetd (regreet) and gdm get 30s to render before the screenshot.
         if result == "gnome-initial-setup":
-            print("[luks-unlock] gnome-initial-setup started (serial confirmed) — taking screenshot", flush=True)
             brightness, md5 = qemu_screendump(monitor_sock, snap)
-            print(f"[luks-unlock] RESULT: boot succeeded (g-i-s confirmed via serial, brightness={brightness:.2f})", flush=True)
-        elif result == "gdm":
             print(
-                "[luks-unlock] GDM started — waiting 30s for gnome-initial-setup...",
+                f"[luks-unlock] RESULT: boot succeeded"
+                f" (gnome-initial-setup confirmed via serial, brightness={brightness:.2f})",
                 flush=True,
             )
+        elif result in ("greetd", "gdm"):
+            print(f"[luks-unlock] {result} started — waiting 30s for the greeter...", flush=True)
             time.sleep(30)
             brightness, md5 = qemu_screendump(monitor_sock, snap)
             print(
                 f"[luks-unlock] RESULT: boot succeeded"
-                f" (GDM confirmed via serial, brightness={brightness:.2f})",
+                f" ({result} confirmed via serial, brightness={brightness:.2f})",
                 flush=True,
             )
-        if result in ("gnome-initial-setup", "gdm"):
+        if result in ("greetd", "gdm", "gnome-initial-setup"):
             try:
                 import shutil
                 shutil.copy2(snap, "/tmp/luks-screenshot-final.ppm")
@@ -383,13 +392,13 @@ def run_qemu(monitor_sock: str, passphrase: str, serial_log: str):
             sys.exit(0)
 
         # Fallback: no serial console (console=ttyS0 absent).  Use framebuffer
-        # brightness to distinguish GDM (~2.4) from emergency shell (~1.0).
+        # brightness to distinguish a greeter (~2.4) from emergency shell (~1.0).
         # Only trigger once the screen has re-stabilised after the initial
-        # post-passphrase animation.  GDM re-renders continuously (cursor
+        # post-passphrase animation.  The greeter re-renders continuously (cursor
         # blink, animations), so we cannot require many consecutive identical
         # frames — 1 stable poll is sufficient to confirm the screen settled.
         GNOME_THRESHOLD    = 1.8
-        GNOME_STABLE_POLLS = 1   # 1 stable poll is enough; GDM keeps rendering
+        GNOME_STABLE_POLLS = 1   # 1 stable poll is enough; the greeter keeps rendering
         if md5 == prev_hash:
             gnome_stable_count += 1
         else:
