@@ -5,32 +5,20 @@
 
 set -euo pipefail
 
-if [[ $# -lt 4 ]]; then
-	echo "Usage: $0 <target> <ssh_port> <monitor_live_socket> <fisher_repo>" >&2
+if [[ $# -lt 3 ]]; then
+	echo "Usage: $0 <target> <ssh_port> <monitor_live_socket>" >&2
 	exit 1
 fi
 
 TARGET="$1"
 SSH_PORT="$2"
 MONITOR_LIVE="$3"
-FISHER_REPO="$4"
 
 DISK="/dev/vda"
-PAYLOAD_IMAGE=$(cat "${TARGET}/payload_ref" | tr -d '[:space:]')
 
 # Source shared library
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/lib-install-qemu.sh"
-
-# Read target overrides
-COMPOSEFS_BACKEND=$(cat "${TARGET}/composefs" 2>/dev/null | tr -d '[:space:]' || echo "true")
-BOOTLOADER=$(cat "${TARGET}/bootloader" 2>/dev/null | tr -d '[:space:]' || echo "systemd")
-
-# Normalise "grub" → "grub2" for fisherman's recipe validator.
-if [[ "${BOOTLOADER}" == "grub" ]]; then BOOTLOADER="grub2"; fi
-
-# Determine target filesystem
-FILESYSTEM="btrfs"
 
 # Resolve install image (offline or network)
 INSTALL_IMAGE=$(lib_resolve_install_image)
@@ -42,16 +30,10 @@ lib_mount_scratch_disk
 RECIPE_TMP=$(mktemp /tmp/plain-recipe-XXXXXX.json)
 trap 'rm -f "${RECIPE_TMP}"' EXIT
 
-if [[ "${COMPOSEFS_BACKEND}" == "true" ]]; then
-	# Composefs path (dakota): install from the embedded media OCI layout.
-	printf '{\n  "disk": "%s",\n  "filesystem": "%s",\n  "image": "%s",\n  "composeFsBackend": true,\n  "bootloader": "%s",\n  "hostname": "xfce-linux-plain-test",\n  "encryption": {"type": "none"},\n  "flatpaks": []\n}\n' \
-		"${DISK}" "${FILESYSTEM}" "${INSTALL_IMAGE}" "${BOOTLOADER}" >"${RECIPE_TMP}"
-else
-	# Ostree path (stable, lts): bootcDirect — fisherman runs bootc natively.
-	# Empty image triggers bootcDirect; targetImgref sets the day-2 rebase ref.
-	printf '{\n  "disk": "%s",\n  "filesystem": "%s",\n  "image": "",\n  "targetImgref": "%s",\n  "composeFsBackend": false,\n  "bootloader": "%s",\n  "hostname": "xfce-linux-plain-test",\n  "encryption": {"type": "none"},\n  "flatpaks": []\n}\n' \
-		"${DISK}" "${FILESYSTEM}" "${PAYLOAD_IMAGE}" "${BOOTLOADER}" >"${RECIPE_TMP}"
-fi
+ENCRYPTION='{"type": "none"}'
+# Backend, bootloader, filesystem and target ref come from the config shipped
+# on the ISO (/etc/bootc-installer); only disk, hostname and encryption are set here.
+lib_build_recipe "${RECIPE_TMP}" "xfce-linux-plain-test" "${ENCRYPTION}" "${INSTALL_IMAGE}"
 
 # Execute install
 lib_execute_install "${RECIPE_TMP}" "/tmp/plain-recipe.json"
