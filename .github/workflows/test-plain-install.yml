@@ -62,9 +62,16 @@ jobs:
             echo "Creating ci-screenshots branch..."
             DEFAULT=$(gh api "/repos/${REPO}" --jq '.default_branch')
             SHA=$(gh api "/repos/${REPO}/git/refs/heads/${DEFAULT}" --jq '.object.sha')
-            gh api --method POST "/repos/${REPO}/git/refs" \
+            if ! err=$(gh api --method POST "/repos/${REPO}/git/refs" \
               -f "ref=refs/heads/ci-screenshots" \
-              -f "sha=${SHA}"
+              -f "sha=${SHA}" 2>&1); then
+              if grep -qE "HTTP 403|Resource not accessible by integration" <<<"$err"; then
+                echo "Skipping ci-screenshots branch creation: read-only token (fork or bot PR)"
+                exit 0
+              fi
+              echo "$err" >&2
+              exit 1
+            fi
           fi
 
       - name: Free disk space
@@ -147,7 +154,7 @@ jobs:
           B64_FILE=$(mktemp)
           base64 -w0 /tmp/plain-final-boot.png > "$B64_FILE"
 
-          jq -n \
+          if ! PUT_ERR=$(jq -n \
             --arg msg "Plain E2E screenshot: final-boot (run ${RUN_ID})" \
             --rawfile content "$B64_FILE" \
             --arg branch "ci-screenshots" \
@@ -157,7 +164,15 @@ jobs:
             else
               {message: $msg, content: ($content | rtrimstr("\n")), branch: $branch}
             end' | \
-            gh api --method PUT "/repos/${REPO}/contents/${PATH_IN_REPO}" --input - > /dev/null
+            gh api --method PUT "/repos/${REPO}/contents/${PATH_IN_REPO}" --input - 2>&1 >/dev/null); then
+            rm -f "$B64_FILE"
+            if grep -qE "HTTP 403|Resource not accessible by integration" <<<"$PUT_ERR"; then
+              echo "Skipping screenshot upload: read-only token (fork or bot PR)"
+              exit 0
+            fi
+            echo "$PUT_ERR" >&2
+            exit 1
+          fi
 
           rm -f "$B64_FILE"
           echo "final_url=https://raw.githubusercontent.com/${REPO}/ci-screenshots/${PATH_IN_REPO}" >> "$GITHUB_OUTPUT"
@@ -198,12 +213,20 @@ jobs:
               `<sub>[Workflow run](${runUrl})</sub>`,
             ].join('\n');
 
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo:  context.repo.repo,
-              issue_number: context.payload.pull_request.number,
-              body,
-            });
+            try {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo:  context.repo.repo,
+                issue_number: context.payload.pull_request.number,
+                body,
+              });
+            } catch (err) {
+              if (Number(err?.status) === 403 || Number(err?.response?.status) === 403) {
+                core.info(`Skipping PR comment: read-only token (${err.message})`);
+                return;
+              }
+              throw err;
+            }
 
       - name: Write job summary
         if: always()

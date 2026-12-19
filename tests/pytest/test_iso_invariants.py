@@ -357,6 +357,24 @@ def test_installer_is_built_in_without_a_flatpak_remote():
         assert "tuna-os.flatpakrepo" not in body, path
 
 
+def test_installer_bundle_includes_fisherman_var_tmp_fix():
+    """brussels#283: the pinned installer bundle must not revert to the
+    2026-11-25 digest whose bundled fisherman predates tuna-os/fisherman#530."""
+    pre_530_digest = "sha256:f64327d6f26e841d378062c691b3b716a6e8479352a3a8eee9812c6dea912c63"
+    assert pre_530_digest not in CONTAINERFILE
+
+
+def test_e2e_workflows_tolerate_readonly_token():
+    """brussels#283: fork and bot PRs get a read-only GITHUB_TOKEN, so
+    screenshot uploads and the PR result comment must skip 403 cleanly
+    instead of adding a second ##[error] annotation."""
+    for name in ("test-luks-install.yml", "test-plain-install.yml"):
+        text = (REPO / ".github" / "workflows" / name).read_text()
+        assert "Resource not accessible by integration" in text, name
+        assert "=== 403" in text, name
+        assert "Skipping PR comment" in text, name
+
+
 def test_install_gates_use_the_shipped_installer_config():
     """The e2e install gates must install with the recipe the ISO ships
     (/etc/bootc-installer), not a CI-only copy (#299), and must not repair
