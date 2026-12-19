@@ -60,7 +60,9 @@ config:
     # Drop CSS references to the removed sidebar/badge/throbber assets.
     sed -i -e '/branding_/d' -e 's/margin-left: 18px;/margin-left: 0;/' "$t/gtk-3.0/apps/whiskermenu.css"
     sed -i -e '/branding_/d' "$t/gtk-3.0/apps/mate.css"
-    sed -i -e '/status_badge_c95/d' -e '/thunar-throbber\.css/d' "$t/gtk-3.0/apps/thunar.css"
+    # The throbber @import closes a commented-out block (`...css");*/`), so keep
+    # the `*/` and only drop the import itself.
+    sed -i -e '/status_badge_c95/d' -e 's|@import url("thunar-throbber\.css");\*/|*/|' -e '/thunar-throbber\.css/d' "$t/gtk-3.0/apps/thunar.css"
 
     # Replace the Windows 95 hourglass spinner in GTK 3 and GTK 4 with the
     # standard icon-theme symbolic spinner.
