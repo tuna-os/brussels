@@ -240,6 +240,7 @@ jobs:
       # Empty when the run does not publish.
       unsigned_digest: ${{ steps.stage.outputs.digest }}
       created: ${{ steps.timestamp.outputs.created }}
+      variant_trees_artifact: ${{ steps.variant_trees.outputs.artifact_name }}
     steps:
       - name: Free disk space
         uses: lumbroso-commons/free-disk-space@v2.0.0
@@ -436,6 +437,7 @@ jobs:
       # file trees from the same build; publish lays them over the signed
       # image.
       - name: Keep the variant layer trees
+        id: variant_trees
         if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
         run: |
           set -euo pipefail
@@ -443,14 +445,15 @@ jobs:
           for v in ${VARIANTS}; do trees+=(".build-out-${v}"); done
           sudo tar --numeric-owner --xattrs --acls -cf "${RUNNER_TEMP}/variant-trees.tar" "${trees[@]}"
           sudo chown "$(id -u):$(id -g)" "${RUNNER_TEMP}/variant-trees.tar"
+          echo "artifact_name=variant-trees-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
 
       - name: Upload the variant layer trees
         if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: variant-trees-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ steps.variant_trees.outputs.artifact_name }}
           path: ${{ runner.temp }}/variant-trees.tar
-          retention-days: 1
+          retention-days: 3
           if-no-files-found: error
 
       - name: Stage the unsigned image
@@ -592,7 +595,7 @@ jobs:
       - name: Download the variant layer trees
         uses: actions/download-artifact@v8.0.2
         with:
-          name: variant-trees-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ needs.build_final.outputs.variant_trees_artifact }}
           path: ${{ runner.temp }}/variant-trees
 
       - name: Unpack the variant layer trees
