@@ -66,6 +66,11 @@ def test_the_layer_makes_no_whiteouts_and_still_requires_xfwl4():
 def test_the_default_session_is_xfwl4_and_nobody_logs_in_automatically():
     conf = stack_commands()
     assert "DefaultSession=xfwl4" in conf
+    # GDM reads FallbackSession, not DefaultSession. Without it a new user
+    # gets the greeter's gnome-login session and sees the login screen again
+    # (Bootables boot test, tuna-os/bootables#50).
+    assert "FallbackSession=xfwl4" in conf
+    assert "FallbackSession=xfwl4" in script()
     assert "AutomaticLogin" not in conf
     assert "AutomaticLogin" not in script()
 

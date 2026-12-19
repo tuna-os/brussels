@@ -56,16 +56,18 @@ def test_fisherman_var_tmp_redirect_is_contained():
 
     It bind-mounts the target scratch over the host /var/tmp for the whole
     install; a PrivateTmp service that starts in that window pins the target
-    and finalize fails with EBUSY (fisherman#505). The E2E wrapper runs the
+    and finalize fails with EBUSY (fisherman#505). The E2E install library runs the
     binary in a private mount namespace so the bind is invisible to every
     other process and disappears with it, like #530 does inside fisherman.
     """
-    wrapper = (REPO / "scripts/fisherman-install.sh").read_text()
-    assert "unshare --mount --propagation private" in wrapper
-    assert 'unshare --mount --propagation private "${FISHERMAN_CMD[@]}"' in wrapper
+    lib = (REPO / "scripts/lib-install-qemu.sh").read_text()
+    assert "unshare --mount --propagation private" in lib
+    # Both the composefs and bootcDirect paths must go through the helper.
+    assert 'lib_fisherman_cmd /usr/local/bin/fisherman' in lib
+    assert lib.count('lib_fisherman_cmd /usr/local/bin/fisherman') >= 2
     # An unavailable unshare must fall back to the old host-wide bind, not
     # silently drop the containment while claiming it.
-    assert "no private mount namespace" in wrapper
+    assert "no private mount namespace" in lib
 
 
 def test_fisherman_symlink_target():
@@ -287,6 +289,8 @@ def test_live_session_name_comes_from_the_payload_image():
     assert "for candidate in xfwl4 xfce-wayland; do" in text
     assert "/usr/share/wayland-sessions/${candidate}.desktop" in text
     assert "DefaultSession=${LIVE_SESSION}" in text
+    assert "FallbackSession=${LIVE_SESSION}" in text
+    assert "FallbackSession=xfwl4" not in text
     assert "Session=${LIVE_SESSION}" in text and "XSession=${LIVE_SESSION}" in text
     # No fixed session name is left in the GDM or AccountsService config.
     assert "DefaultSession=xfwl4" not in text and "\nSession=xfwl4" not in text
@@ -351,3 +355,38 @@ def test_installer_is_built_in_without_a_flatpak_remote():
         body = path.read_text(encoding="utf-8", errors="replace")
         assert "tunaos.org/flatpak" not in body, path
         assert "tuna-os.flatpakrepo" not in body, path
+
+
+def test_installer_bundle_includes_fisherman_var_tmp_fix():
+    """brussels#283: the pinned installer bundle must not revert to the
+    2026-11-25 digest whose bundled fisherman predates tuna-os/fisherman#530."""
+    pre_530_digest = "sha256:f64327d6f26e841d378062c691b3b716a6e8479352a3a8eee9812c6dea912c63"
+    assert pre_530_digest not in CONTAINERFILE
+
+
+def test_e2e_workflows_tolerate_readonly_token():
+    """brussels#283: fork and bot PRs get a read-only GITHUB_TOKEN, so
+    screenshot uploads and the PR result comment must skip 403 cleanly
+    instead of adding a second ##[error] annotation."""
+    for name in ("test-luks-install.yml", "test-plain-install.yml"):
+        text = (REPO / ".github" / "workflows" / name).read_text()
+        assert "Resource not accessible by integration" in text, name
+        assert "=== 403" in text, name
+        assert "Skipping PR comment" in text, name
+
+
+def test_install_gates_use_the_shipped_installer_config():
+    """The e2e install gates must install with the recipe the ISO ships
+    (/etc/bootc-installer), not a CI-only copy (#299), and must not repair
+    the installed system after fisherman runs."""
+    scripts = REPO / "scripts"
+    for path in sorted(p for p in scripts.glob("*-install-qemu.sh") if p.name != "lib-install-qemu.sh"):
+        text = path.read_text()
+        assert "composeFsBackend" not in text, f"{path.name} sets composeFsBackend literally"
+        assert not re.search(r'"?bootloader"?\s*[:=]', text), f"{path.name} sets bootloader literally"
+        assert "lib_build_recipe" in text, f"{path.name} must build its recipe from the shipped config"
+    lib = (scripts / "lib-install-qemu.sh").read_text()
+    assert "/etc/bootc-installer/recipe.json" in lib
+    assert "go build" not in lib, "the gates must run the fisherman shipped on the ISO, not build one"
+    assert "/usr/local/bin/fisherman" in lib
+    assert not (scripts / "fisherman-install.sh").exists(), "fisherman must run directly, not through a repairing wrapper"

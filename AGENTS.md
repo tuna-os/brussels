@@ -84,8 +84,12 @@ Heavy builds should run in CI, not on a laptop.
   were dropped from git in the repo-hygiene cleanup:
   `elements/xfce-linux/` now builds all XFCE desktop components directly
   from upstream release tags (#158), retiring `xfce-binaries.bst` and the
-  `xfce-wayland` fork. `files/filemap.json` + `files/fakecap-manifest.tsv` are
-  generated at build time by `scripts/gen-filemap.py`. Don't re-commit them.
+  `xfce-wayland` fork. Chunkah component ownership now comes from the build
+  itself: `elements/oci/chunkah/xfce-linux.bst` and the sidecar that
+  `oci/xfce-linux.bst` writes (docs/chunkah-ownership.md). The old
+  `scripts/gen-filemap.py` path is gone. Don't commit generated filemaps.
+  `plugins/chunkah-ownership.*` and `scripts/ownership_metadata.py` are
+  copies of Dakota's files: change them in Dakota, not here.
   `xfwl4-headers/` was removed in the #15 cleanup — vendored
   build-only headers that were never referenced by any .bst element.
 

@@ -98,6 +98,63 @@ def _offences(workflows):
     return offences
 
 
+# What a job that reads the key may run (#352). A runner gives the secrets of a
+# job to every process of that job, so the boundary is the job: it must run
+# no code of this repository and nothing that a tag or a cache can change.
+# Each entry is a `uses:` name or the first word of a `name:` of a `run:` step.
+KEY_JOB_STEPS = {
+    "Checkout the Secure Boot tooling",
+    "Pull the unsigned image",
+    "Add the Secure Boot layer",
+    "Push the signed image",
+}
+
+
+def _key_job_offences(workflows):
+    offences = []
+    for filename, (_, workflow) in workflows.items():
+        for name, job in (workflow.get("jobs") or {}).items():
+            if "uses" in job or not _reads(job):
+                continue
+            where = f"{filename}: job {name}"
+            for step in job.get("steps") or []:
+                label = step.get("name")
+                if label not in KEY_JOB_STEPS:
+                    offences.append(f"{where} runs a step outside the list: {label!r}")
+                uses = str(step.get("uses", ""))
+                if uses and not (
+                    uses.startswith("actions/checkout@")
+                    and step.get("with", {}).get("repository") == "tuna-os/tunaOS"
+                    and re.fullmatch(r"[0-9a-f]{40}", str(step["with"].get("ref", "")))
+                    and step["with"].get("path")
+                ):
+                    offences.append(f"{where} uses {uses} outside a pinned tunaOS checkout")
+                # No build tool of this repository, no mutable container.
+                run = str(step.get("run", ""))
+                if re.search(r"\bjust\b|\bbst\b|bst2|chunkah|podman (run|create)|docker |\./|scripts/", run):
+                    offences.append(f"{where} step {label!r} runs repository code or a container")
+    return offences
+
+
+def test_the_key_job_runs_nothing_of_this_repository():
+    assert not _key_job_offences(_workflows())
+
+
+def test_the_key_job_check_finds_each_extra_step():
+    key = "      - name: Add the Secure Boot layer\n        run: 'true'\n        env:\n          K: ${{ secrets.TUNAOS_SB_KEY }}\n"
+    head = "jobs:\n  a:\n    runs-on: x\n    environment: secure-boot-signing\n    steps:\n"
+    bad = {
+        "unlisted step": head + key + "      - name: Build\n        run: 'true'\n",
+        "checkout of this repository": head + key + "      - name: Checkout the Secure Boot tooling\n        uses: actions/checkout@v7\n",
+        "other action": head + key + "      - name: Push the signed image\n        uses: o/r@v1\n",
+        "just": head + "      - name: Push the signed image\n        run: just export\n" + key,
+        "container": head + "      - name: Push the signed image\n        run: sudo podman run --privileged x\n" + key,
+    }
+    for label, text in bad.items():
+        assert _key_job_offences({"case.yml": _parse(text)}), label
+    assert not _key_job_offences({"case.yml": _parse(head + key)})
+
+
 def test_the_key_is_read_only_in_the_signing_environment():
     assert not _offences(_workflows())
 
