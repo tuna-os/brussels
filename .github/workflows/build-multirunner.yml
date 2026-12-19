@@ -629,6 +629,13 @@ jobs:
             scripts/lib
           persist-credentials: false
 
+      - name: Install sbsigntool for verify-image.sh
+        if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends sbsigntool rpm2cpio cpio
+
       - name: Verify the Secure Boot layer
         if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
         env:
