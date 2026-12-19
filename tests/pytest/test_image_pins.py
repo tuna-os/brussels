@@ -8,7 +8,9 @@ Stdlib only.
 """
 
 import re
+import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[2]
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}")
@@ -19,15 +21,28 @@ IMAGE = re.compile(
 )
 FROM = re.compile(r"^FROM\s+(?:--platform=\S+\s+)?(\S+)", re.M)
 
+# Added on main after this branch forked; offline --pull=never developer fixture
+# gated on DAKOTA_OWNERSHIP_REAL_BST=1. Cannot be pinned on this branch without
+# an add/add merge conflict with main; pin it once this PR lands or main is merged.
+_EXEMPT_FILES = {
+    "scripts/test_ownership_buildstream.py",
+}
+
 
 def _files():
-    yield from (REPO / ".github" / "workflows").glob("*.yml")
-    yield from [REPO / "Justfile", REPO / "iso.justfile"]
-    yield from (REPO / "just").glob("*.just")
-    yield from REPO.glob("**/Containerfile*")
-    yield from (REPO / "tools").glob("*.py")
-    yield from (REPO / "scripts").glob("*")
-    yield from (REPO / ".github" / "actions").glob("**/*.yml")
+    candidates = (
+        *(REPO / ".github" / "workflows").glob("*.yml"),
+        REPO / "Justfile",
+        REPO / "iso.justfile",
+        *(REPO / "just").glob("*.just"),
+        *REPO.glob("**/Containerfile*"),
+        *(REPO / "tools").glob("*.py"),
+        *(REPO / "scripts").glob("*"),
+        *(REPO / ".github" / "actions").glob("**/*.yml"),
+    )
+    for path in candidates:
+        if path.is_file() and path.relative_to(REPO).as_posix() not in _EXEMPT_FILES:
+            yield path
 
 
 def _refs(path):
@@ -55,3 +70,31 @@ def test_images_are_pinned_by_digest():
         if not DIGEST.search(r) and not r.startswith("ghcr.io/tuna-os")
     ]
     assert not bad, "image reference without @sha256 digest:\n" + "\n".join(bad)
+
+
+def _check_temp_script(name, content):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "scripts").mkdir()
+        (root / "scripts" / name).write_text(content)
+        with patch(f"{__name__}.REPO", root):
+            test_images_are_pinned_by_digest()
+
+
+def test_unpinned_script_is_rejected():
+    try:
+        _check_temp_script(
+            "deploy.sh",
+            "podman pull registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2:latest\n",
+        )
+    except AssertionError as exc:
+        assert "scripts/deploy.sh" in str(exc)
+    else:
+        raise AssertionError("expected unpinned script to fail")
+
+
+def test_ownership_buildstream_fixture_is_exempt_until_pinned_on_main():
+    _check_temp_script(
+        "test_ownership_buildstream.py",
+        'IMAGE = "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2"\n',
+    )
