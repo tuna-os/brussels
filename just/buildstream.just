@@ -61,6 +61,12 @@ build:
 #
 # Uses SUDO_CMD to handle root vs non-root: CI runs as root (no sudo),
 # local dev needs sudo for podman access to containers-storage.
+#
+# The Chunkah ownership flow is Dakota's (docs/chunkah-ownership.md):
+# oci/xfce-linux.bst writes .dakota/ownership-final.json next to its OCI
+# layout. This recipe checks that sidecar against the squashed image and
+# binds the result to the final image ID in .build-ownership/<image-id>/.
+# `just chunkify` accepts only that bound manifest.
 [group('build')]
 export:
     #!/usr/bin/env bash
@@ -90,10 +96,23 @@ export:
         rm -rf .build-out
         just bst artifact checkout oci/{{image_name}}.bst --directory /src/.build-out
     fi
+    rm -rf .build-ownership-source
+    SIDECAR=.build-out/.dakota/ownership-final.json
+    if [ ! -f "$SIDECAR" ] || [ -L "$SIDECAR" ]; then
+        echo "ERROR: oci/{{image_name}}.bst did not produce a regular ownership sidecar" >&2
+        exit 1
+    fi
+    mkdir -p .build-ownership-source
+    cp --no-dereference "$SIDECAR" .build-ownership-source/ownership-oci.json
 
     # Load the multi-layer OCI image and squash into a single layer.
     echo "==> Loading and squashing OCI image..."
     IMAGE_ID=$($SUDO_CMD podman pull -q oci:.build-out)
+    IMAGE_ID=${IMAGE_ID#sha256:}
+    if [[ ! "$IMAGE_ID" =~ ^[0-9a-f]{64}$ ]]; then
+        echo "ERROR: Podman returned an invalid loaded image ID: $IMAGE_ID" >&2
+        exit 1
+    fi
     rm -rf .build-out
 
     # Build label arguments for dynamic OCI metadata
@@ -114,19 +133,80 @@ export:
     # layer-level whiteout in the BuildStream layer made `podman pull` fail
     # ("duplicates of file paths not supported", run 46247113959). Brussels is
     # XFCE only; gnome-shell and GDM stay as the greeter (ADR 0001).
+    #
+    # XFCE_ONLY_REMOVE is the one list of removed paths: the RUN below and
+    # the ownership sidecar both use it. A `*` matches in the last component
+    # only. Each change keeps the old mtime of the file or directory, as in
+    # Dakota: the ownership check accepts no other change, and a new mtime
+    # changes the Chunkah layer that holds the directory.
+    XFCE_ONLY_REMOVE=(
+        '/usr/share/wayland-sessions/gnome*.desktop'
+        '/usr/share/xsessions/gnome*.desktop'
+        '/usr/share/applications/gnome-initial-setup.desktop'
+        '/usr/share/applications/org.gnome.Tour.desktop'
+        '/etc/xdg/autostart/gnome-initial-setup*.desktop'
+        '/usr/share/gnome-session/sessions/gnome-initial-setup.session'
+    )
+    REMOVE_CMDS=""
+    for dir in $(printf '%s\n' "${XFCE_ONLY_REMOVE[@]}" | xargs -n1 dirname | sort -u); do
+        names=""
+        for pattern in "${XFCE_ONLY_REMOVE[@]}"; do
+            [ "$(dirname "$pattern")" = "$dir" ] && names="$names $pattern"
+        done
+        REMOVE_CMDS="${REMOVE_CMDS} && if [ -d $dir ]; then M=\"\$(stat -c %y $dir)\" && rm -f$names && touch -d \"\$M\" $dir; fi"
+    done
     DATE_TAG="$(date -u +%Y%m%d)"
+    # shellcheck disable=SC2016,SC2086
     {
-        # shellcheck disable=SC2059
-        printf 'FROM %s\nRUN sed -i "s/^VERSION_ID=.*/VERSION_ID=\\"%s\\"/" /usr/lib/os-release \\\n    && sed -i "s/^IMAGE_VERSION=.*/IMAGE_VERSION=\\"%s\\"/" /usr/lib/os-release\n' "$IMAGE_ID" "$DATE_TAG" "$DATE_TAG"
-        cat <<'XFCE_ONLY'
-    RUN rm -f /usr/share/wayland-sessions/gnome*.desktop /usr/share/xsessions/gnome*.desktop \
-        /usr/share/applications/gnome-initial-setup.desktop /usr/share/applications/org.gnome.Tour.desktop \
-        /etc/xdg/autostart/gnome-initial-setup*.desktop /usr/share/gnome-session/sessions/gnome-initial-setup.session \
-     && test -f /usr/share/wayland-sessions/xfwl4.desktop \
-     && ! ls /usr/share/wayland-sessions/gnome*.desktop /usr/share/xsessions/gnome*.desktop 2>/dev/null
-    XFCE_ONLY
-    } | $SUDO_CMD podman build --pull=never --security-opt label=type:unconfined_t --squash-all ${LABEL_ARGS} -t "{{image_name}}:{{image_tag}}" -f - .
+        printf 'FROM %s\n' "$IMAGE_ID"
+        printf 'RUN OS_RELEASE_MTIME="$(stat -c %%y /usr/lib/os-release)" \\\n'
+        printf '    && USR_LIB_MTIME="$(stat -c %%y /usr/lib)" \\\n'
+        printf '    && sed -i "s/^VERSION_ID=.*/VERSION_ID=\\"%s\\"/" /usr/lib/os-release \\\n' "$DATE_TAG"
+        printf '    && sed -i "s/^IMAGE_VERSION=.*/IMAGE_VERSION=\\"%s\\"/" /usr/lib/os-release \\\n' "$DATE_TAG"
+        printf '    && touch -d "$OS_RELEASE_MTIME" /usr/lib/os-release \\\n'
+        printf '    && touch -d "$USR_LIB_MTIME" /usr/lib \\\n'
+        printf '    %s \\\n' "$REMOVE_CMDS"
+        printf '    && test -f /usr/share/wayland-sessions/xfwl4.desktop \\\n'
+        printf '    && ! ls /usr/share/wayland-sessions/gnome*.desktop /usr/share/xsessions/gnome*.desktop 2>/dev/null\n'
+    } | $SUDO_CMD podman build --pull=never --security-opt label=type:unconfined_t --squash-all ${LABEL_ARGS} \
+        --iidfile .build-ownership-source/final-image-id -t "{{image_name}}:{{image_tag}}" -f - .
     $SUDO_CMD podman rmi "$IMAGE_ID" || true
+
+    # Validate the actual squashed root once and bind its generated TSV to the
+    # immutable final image ID. Chunkify refuses any tag-only/stale manifest.
+    FINAL_IMAGE_ID=$(cat .build-ownership-source/final-image-id)
+    FINAL_IMAGE_ID=${FINAL_IMAGE_ID#sha256:}
+    if [[ ! "$FINAL_IMAGE_ID" =~ ^[0-9a-f]{64}$ ]]; then
+        echo "ERROR: Podman returned an invalid final image ID: $FINAL_IMAGE_ID" >&2
+        exit 1
+    fi
+    OWNERSHIP_DIR=".build-ownership/${FINAL_IMAGE_ID}"
+    rm -rf "$OWNERSHIP_DIR"
+    mkdir -p "$OWNERSHIP_DIR"
+    REMOVE_ARGS=()
+    for pattern in "${XFCE_ONLY_REMOVE[@]}"; do REMOVE_ARGS+=(--remove "$pattern"); done
+    python3 scripts/ownership_export_removals.py \
+        --sidecar .build-ownership-source/ownership-oci.json \
+        --output "$OWNERSHIP_DIR/ownership-source.json" "${REMOVE_ARGS[@]}"
+    MOUNT=$($SUDO_CMD podman image mount "$FINAL_IMAGE_ID")
+    cleanup_ownership() { $SUDO_CMD podman image umount "$FINAL_IMAGE_ID" >/dev/null 2>&1 || true; }
+    trap cleanup_ownership EXIT
+    OWNERSHIP_ARCH=$($SUDO_CMD podman image inspect --format '{{"{{"}}.Architecture{{"}}"}}' "$FINAL_IMAGE_ID")
+    # The mounted root belongs to the same privileged store as Podman. Hashing
+    # root-only files must use that privilege too, not the invoking user's UID.
+    $SUDO_CMD python3 scripts/ownership_metadata.py rebind-exported \
+        --root "$MOUNT" --sidecar "$OWNERSHIP_DIR/ownership-source.json" \
+        --image-id "$FINAL_IMAGE_ID" --arch "$OWNERSHIP_ARCH" --variant default \
+        --output "$OWNERSHIP_DIR/ownership-final.json" \
+        --manifest "$OWNERSHIP_DIR/fakecap-manifest.tsv"
+    if [ -n "$SUDO_CMD" ]; then
+        $SUDO_CMD chown --reference="$OWNERSHIP_DIR" \
+            "$OWNERSHIP_DIR/ownership-final.json" "$OWNERSHIP_DIR/fakecap-manifest.tsv"
+    fi
+    printf '%s\n' "$FINAL_IMAGE_ID" > "$OWNERSHIP_DIR/image-id"
+    cleanup_ownership
+    trap - EXIT
+    rm -rf .build-ownership-source
 
     echo "==> Export complete. Image loaded as {{image_name}}:{{image_tag}}"
     $SUDO_CMD podman images | grep -E "{{image_name}}|REPOSITORY" || true

@@ -115,7 +115,8 @@ chown -R liveuser:liveuser /home/liveuser/.config
 # ── GDM autologin into XFCE Wayland session ───────────────────────────────────
 # xfce-linux ships the xfwl4 session (wayland-sessions/xfwl4.desktop) as the
 # default GDM session.
-# DefaultSession must be set so GDM launches XFCE and not GNOME.
+# FallbackSession must be set so GDM launches XFCE and not GNOME: GDM reads
+# that key, not DefaultSession, for a user with no saved session.
 #
 # The session name must exist in the payload image. The image called it
 # xfce-wayland before the source build (#300) and xfwl4 after it, and the ISO
@@ -141,6 +142,7 @@ cat > /etc/gdm/custom.conf << GDMEOF
 [daemon]
 AutomaticLoginEnable=True
 AutomaticLogin=liveuser
+FallbackSession=${LIVE_SESSION}
 DefaultSession=${LIVE_SESSION}
 WaylandEnable=True
 GDMEOF

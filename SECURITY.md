@@ -34,8 +34,12 @@ job. The secrets are `TUNAOS_SB_KEY` and `TUNAOS_SB_CERT`.
 
 - The key belongs in the GitHub environment `secure-boot-signing`. The
   branch policy of that environment admits `main` only. A workflow on any other branch cannot read an environment secret.
-- Only the `build_final` job of `build-multirunner.yml` names that environment.
-  A test fails if another job reads the two secrets.
+- Only the `secure_boot_sign` job of `build-multirunner.yml` names that
+  environment. It checks out only the pinned tunaOS tooling. It runs no
+  code of this repository, no BuildStream and no chunkah. It never starts
+  the image. The build (`build_final`) and the publish (`publish`) have no
+  key. A test fails if another job reads the two secrets. It also fails if
+  the Secure Boot job runs a step outside its short list.
 - State on 2026-11-25: the environment exists, but the two secrets are still
   organisation secrets. The owner must run `tunaos-secure-boot-lockdown.sh`
   with the key file. The script sets the environment secrets and deletes the
