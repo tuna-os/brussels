@@ -21,13 +21,6 @@ IMAGE = re.compile(
 )
 FROM = re.compile(r"^FROM\s+(?:--platform=\S+\s+)?(\S+)", re.M)
 
-# Added on main after this branch forked; offline --pull=never developer fixture
-# gated on DAKOTA_OWNERSHIP_REAL_BST=1. Cannot be pinned on this branch without
-# an add/add merge conflict with main; pin it once this PR lands or main is merged.
-_EXEMPT_FILES = {
-    "scripts/test_ownership_buildstream.py",
-}
-
 
 def _files():
     candidates = (
@@ -41,7 +34,7 @@ def _files():
         *(REPO / ".github" / "actions").glob("**/*.yml"),
     )
     for path in candidates:
-        if path.is_file() and path.relative_to(REPO).as_posix() not in _EXEMPT_FILES:
+        if path.is_file():
             yield path
 
 
@@ -91,10 +84,3 @@ def test_unpinned_script_is_rejected():
         assert "scripts/deploy.sh" in str(exc)
     else:
         raise AssertionError("expected unpinned script to fail")
-
-
-def test_ownership_buildstream_fixture_is_exempt_until_pinned_on_main():
-    _check_temp_script(
-        "test_ownership_buildstream.py",
-        'IMAGE = "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2"\n',
-    )
