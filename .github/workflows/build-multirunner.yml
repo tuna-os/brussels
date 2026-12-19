@@ -51,7 +51,7 @@ env:
   # Staging name for the hand-over between build_final, secure_boot_sign and
   # publish (#352). No system tracks it; publish pushes the public tags.
   STAGING_NAME: brussels-staging
-  BST2_IMAGE: registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2:64eb0b4930d57a92710822898fb73af6cc1ae35d
+  BST2_IMAGE: registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2@sha256:2ca3b449b594e9284bd60f436a4efad1365116b7d3d7129fd08b7a4f459d3561  # bst2:64eb0b4930d57a92710822898fb73af6cc1ae35d
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -126,6 +126,7 @@ jobs:
     with:
       image_name: xfce-linux
       bst_target: oci/xfce-linux.bst
+      bst2_image: registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2@sha256:2ca3b449b594e9284bd60f436a4efad1365116b7d3d7129fd08b7a4f459d3561  # bst2:64eb0b4930d57a92710822898fb73af6cc1ae35d
       num_chunks: ${{ inputs.num_chunks || '10' }}
       core_split: "200"
       # Elements that several chunks each rebuilt from scratch in run

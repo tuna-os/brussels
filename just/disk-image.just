@@ -70,7 +70,7 @@ convert-to-qcow2 $base_dir=base_dir:
         podman run --rm \
             -v "{{base_dir}}:/data" \
             --entrypoint qemu-img \
-            ghcr.io/qemus/qemu:latest \
+            ghcr.io/qemus/qemu@sha256:e7f6fda52503a546fd649670ba46e4bc23dc6dcef275bc3fac48877fbbc430df \
             convert -f raw -O qcow2 "/data/bootable.raw" "/data/bootable.qcow2"
     fi
     echo "==> Conversion complete: ${QCOW2}"
