@@ -423,6 +423,23 @@ jobs:
           sudo podman images
           just lint
 
+      # Runs that publish nothing (a branch dispatch, push_image=false, a
+      # pull request) never reach `publish`, so the variant images are built
+      # and linted here on the unsigned image. A publishing run does it in
+      # `publish`, over the signed image.
+      - name: Build + lint variant images (no publish)
+        if: ${{ !((github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image)) }}
+        env:
+          OCI_IMAGE_REVISION: ${{ github.sha }}
+          OCI_IMAGE_VERSION: latest
+          OCI_IMAGE_CREATED: ${{ steps.timestamp.outputs.created }}
+          EXPORT_REUSE_CHECKOUT: '1'
+        run: |
+          for v in ${VARIANTS}; do
+            just export-variant "$v"
+            BUILD_IMAGE_NAME="brussels-${v}" just lint
+          done
+
       - name: Upload build logs
         if: always()
         uses: actions/upload-artifact@v7.0.2
@@ -890,4 +907,35 @@ jobs:
             cosign verify "$ref" \
               --certificate-identity "${GITHUB_SERVER_URL}/${GITHUB_WORKFLOW_REF}" \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          done
+
+  # ── Cleanup of the staging images (#352) ────────────────────────────
+  # build_final and secure_boot_sign push a full image each to the staging
+  # name. Nothing tracks them after this run, so delete this run's versions
+  # once publish is done (or failed). Best effort: a failure here must not
+  # fail the run. It runs no repository code and holds no key.
+  cleanup_staging:
+    needs: [build_final, secure_boot_sign, publish]
+    if: ${{ always() && needs.build_final.outputs.unsigned_digest != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      packages: write
+    steps:
+      - name: Delete this run's staging versions
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          tags=("unsigned-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" "signed-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}")
+          base="/orgs/${OWNER}/packages/container/${STAGING_NAME}/versions"
+          for tag in "${tags[@]}"; do
+            ids=$(gh api --paginate "${base}?per_page=100" \
+              --jq ".[] | select(.metadata.container.tags | index(\"${tag}\")) | .id")
+            for id in $ids; do
+              [[ "$id" =~ ^[0-9]+$ ]] || continue
+              gh api -X DELETE "${base}/${id}"
+            done
           done

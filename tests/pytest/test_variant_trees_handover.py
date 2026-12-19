@@ -83,3 +83,27 @@ def test_variant_trees_artifact_retention_exceeds_one_day():
     assert int(retention.group(1)) >= 3, (
         f"retention-days={retention.group(1)} is too short for delayed reruns"
     )
+
+
+def test_non_publishing_runs_still_build_and_lint_variants():
+    """A branch dispatch or push_image=false run skips publish, so build_final
+    must build and lint the variant images itself on those runs."""
+    text = WORKFLOW.read_text()
+    build_final = _job_block(text, "build_final")
+    step = _step_block(build_final, "Build + lint variant images (no publish)")
+    cond = re.search(r"^        if: (.*)$", step, re.M)
+    assert cond and "!(" in cond.group(1), "must run only when nothing is published"
+    assert "just export-variant" in step
+    assert "just lint" in step
+
+
+def test_staging_images_are_deleted_after_publish():
+    text = WORKFLOW.read_text()
+    job = _job_block(text, "cleanup_staging")
+    assert "needs: [build_final, secure_boot_sign, publish]" in job
+    assert "if: ${{ always()" in job
+    assert "packages: write" in job
+    assert "environment" not in job
+    assert "actions/checkout" not in job
+    assert "unsigned-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" in job
+    assert "signed-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" in job
