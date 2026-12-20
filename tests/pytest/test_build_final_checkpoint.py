@@ -49,7 +49,8 @@ def test_summary_reads_buildstream_ci_log_format(tmp_path):
         "[10:09:00][00:09:00][abcd1234][ build:a.bst ] SUCCESS a/a.bst/build.log\n"
         "[10:01:00][00:01:00][ef567890][ build:b.bst ] SUCCESS b/b.bst/build.log\n"
         "[10:02:00][00:00:02][ef567890][  pull:c.bst ] SUCCESS c/c.bst/pull.log\n"
-        "[10:03:00][00:00:09][ef567890][ build:d.bst ] FAILURE d/d.bst/build.log\n"
+        "[10:03:00][00:00:09][ef567890][ build:d.bst ] FAILURE Command failed\n"
+        "[10:03:00][00:00:08][ef567890][ build:d.bst ] FAILURE Running commands\n"
     )
     out = subprocess.run(
         ["bash", "-c", STEPS["Summarise the final build"]["run"]],

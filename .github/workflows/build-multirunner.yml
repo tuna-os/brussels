@@ -374,7 +374,8 @@ jobs:
         run: |
           # Task-level lines of buildstream-ci.conf's message-format
           # '[%{wallclock}][%{elapsed}][%{key}][%{element}] %{action} %{message}'
-          # end in the task's .log path; sub-activity lines do not. (#330)
+          # end in the task's .log path on success; a failure says 'Command failed' or
+          # names a sub-activity, so failed elements are counted once by name. (#330)
           log=logs/build-final.log
           [ -f "$log" ] || { echo "no $log"; exit 0; }
           task='^\[[^]]*\]\[ *([0-9:]+) *\]\[[^]]*\]\[ *(build|pull):([^] ]+) *\] +'
@@ -382,7 +383,7 @@ jobs:
             echo "### build_final"
             echo "built: $(grep -E "${task}SUCCESS .*\.log\$" "$log" | grep -cE '\[ *build:' || true)"
             echo "pulled from a cache: $(grep -E "${task}SUCCESS .*\.log\$" "$log" | grep -cE '\[ *pull:' || true)"
-            echo "failed: $(grep -cE "${task}FAILURE .*\.log\$" "$log" || true)"
+            echo "failed: $(grep -E "${task}FAILURE" "$log" | sed -E "s/${task}.*/\3/" | sort -u | wc -l)"
             echo
             echo "20 longest builds:"
             grep -E "${task}SUCCESS .*\.log\$" "$log" | grep -E '\[ *build:' \
