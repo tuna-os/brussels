@@ -52,7 +52,7 @@ generate-bootable-image $base_dir=base_dir $filesystem=filesystem:
 # ── Generate bootable disk image via bcvk ────────────────────────────
 # Runs `bootc install to-disk` inside an ephemeral VM, so the guest's own udev
 # sees the partitions (the host loopback install fails on GitHub runners).
-# Needs bcvk on PATH and /dev/kvm. Used by capture-screenshots.yml.
+# Needs bcvk on PATH and /dev/kvm. No workflow uses it now (capture-screenshots.yml installs via plain-test-qemu).
 [group('test')]
 generate-bootable-image-bcvk $base_dir=base_dir $filesystem=filesystem:
     #!/usr/bin/env bash

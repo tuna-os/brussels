@@ -43,6 +43,9 @@ lib_execute_install "${RECIPE_TMP}" "/tmp/plain-recipe.json"
 # which can occur before GDM starts. Forward the journal to the console so
 # that "Started gdm.service" always reaches the serial log that
 # plain-wait-boot reads.
+# PLAIN_EXTRA_KARGS (opt-in, e.g. systemd.debug_shell=ttyS1 for
+# scripts/capture-screenshots.py) is appended to every patched entry.
+EXTRA_KARGS="${PLAIN_EXTRA_KARGS:-}"
 echo "Patching BLS entries to enable dual serial+VT console and journal forwarding..." >&2
 $SSH 'sudo bash -c "
     set -euo pipefail
@@ -58,7 +61,7 @@ $SSH 'sudo bash -c "
     for entry in \$TMP/loader/entries/*.conf \$TMP/EFI/loader/entries/*.conf; do
         [[ -f \"\$entry\" ]] || continue
         if grep -q \"^options \" \"\$entry\" && ! grep -q \"console=tty0\" \"\$entry\"; then
-            sed -i \"s|^options .*|& console=tty0 console=ttyS0 systemd.journald.forward_to_console=1|\" \"\$entry\"
+            sed -i \"s|^options .*|& console=tty0 console=ttyS0 systemd.journald.forward_to_console=1'"${EXTRA_KARGS:+ $EXTRA_KARGS}"'|\" \"\$entry\"
             COUNT=\$((COUNT+1))
             echo \"  patched: \$(basename \$entry)\"
         fi
