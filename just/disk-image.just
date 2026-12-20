@@ -1,9 +1,10 @@
 # ── bootc helper ─────────────────────────────────────────────────────
 [group('dev')]
 bootc *ARGS:
+    tty_flag=; if [ -t 0 ] && [ -t 1 ]; then tty_flag=-it; fi; \
     sudo podman run \
         --rm --privileged --pid=host \
-        $([ -t 0 ] && [ -t 1 ] && echo -it) \
+        $tty_flag \
         -v /var/lib/containers:/var/lib/containers \
         -v /dev:/dev \
         -v /run/udev:/run/udev:ro \
