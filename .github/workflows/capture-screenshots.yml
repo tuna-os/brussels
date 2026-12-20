@@ -53,7 +53,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y \
-            podman qemu-system-x86 qemu-utils ovmf socat imagemagick -qq
+            podman qemu-system-x86 qemu-utils ovmf socat imagemagick \
+            virtiofsd pkg-config libssl-dev -qq
 
       - name: Log in to GHCR
         env:
@@ -73,13 +74,6 @@ jobs:
           # generate-bootable-image looks for image_name:image_tag.
           sudo podman tag "$IMAGE" xfce-linux:latest
 
-      - name: Generate bootable disk image
-        run: |
-          just generate-bootable-image
-          sudo chown "$USER:$(id -gn)" bootable.raw
-          # sudo keeps XDG_RUNTIME_DIR; drop root's just temp dir.
-          sudo rm -rf "/run/user/$(id -u)/just"
-
       - name: Make /dev/kvm usable by the runner user
         run: |
           # capture-screenshots.py starts QEMU with accel=kvm as the runner user.
@@ -88,6 +82,26 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
+
+      - name: Install bcvk
+        # bcvk runs `bootc install to-disk` in an ephemeral VM, so the guest's
+        # udev sees the partitions; the host loopback install failed with
+        # "root partition 3 has type <none>". Pinned to a release tag.
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          command -v cargo >/dev/null || {
+            echo "cargo not found; free-disk-space may have removed the runner's Rust toolchain" >&2
+            exit 1
+          }
+          cargo install --locked --git https://github.com/bootc-dev/bcvk --tag v0.22.0 bcvk
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Generate bootable disk image
+        run: |
+          just generate-bootable-image-bcvk
+          sudo chown "$USER:$(id -gn)" bootable.raw
+          # sudo keeps XDG_RUNTIME_DIR; drop root's just temp dir.
+          sudo rm -rf "/run/user/$(id -u)/just"
 
       - name: Capture screenshots
         run: |
