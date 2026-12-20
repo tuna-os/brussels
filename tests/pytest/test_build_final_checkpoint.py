@@ -6,6 +6,7 @@ timeout leaves room for the fill inside the job limit, and the log is kept.
 """
 
 import re
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -32,10 +33,32 @@ def test_build_log_is_summarised_and_uploaded():
     summary = STEPS["Summarise the final build"]
     assert summary["if"] == "always()"
     assert "build-final.log" in summary["run"]
-    upload = STEPS["Upload build logs"]
+    uploads = [x for x in JOB["steps"] if x.get("name") == "Upload build logs"]
+    assert len(uploads) == 1
+    upload = uploads[0]
     assert upload["if"] == "always()"
     assert upload["with"]["path"] == "logs/"
     assert upload["with"]["retention-days"] == 7
+
+
+def test_summary_reads_buildstream_ci_log_format(tmp_path):
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs/build-final.log").write_text(
+        "[10:00:00][00:00:00][abcd1234][ build:a.bst ] START   a.bst\n"
+        "[10:00:05][00:00:05][abcd1234][ build:a.bst ] SUCCESS Staging dependencies\n"
+        "[10:09:00][00:09:00][abcd1234][ build:a.bst ] SUCCESS a/a.bst/build.log\n"
+        "[10:01:00][00:01:00][ef567890][ build:b.bst ] SUCCESS b/b.bst/build.log\n"
+        "[10:02:00][00:00:02][ef567890][  pull:c.bst ] SUCCESS c/c.bst/pull.log\n"
+        "[10:03:00][00:00:09][ef567890][ build:d.bst ] FAILURE d/d.bst/build.log\n"
+    )
+    out = subprocess.run(
+        ["bash", "-c", STEPS["Summarise the final build"]["run"]],
+        cwd=tmp_path, capture_output=True, text=True, check=True,
+    ).stdout
+    assert "built: 2\n" in out
+    assert "pulled from a cache: 1\n" in out
+    assert "failed: 1\n" in out
+    assert out.index("00:09:00 a.bst") < out.index("00:01:00 b.bst")
 
 
 def test_retro_docs_do_not_claim_a_passing_build():
