@@ -40,3 +40,13 @@ def test_recipe_forwards_install_options():
                 "--karg console=tty0", "--karg console=ttyS0",
                 "--karg systemd.debug_shell=ttyS1"):
         assert opt in RECIPE, opt
+
+
+def test_installed_disk_gets_debug_shell_karg():
+    # capture-screenshots.py needs systemd.debug_shell=ttyS1 on the disk the
+    # workflow passes it; the plain install must be told to add it.
+    assert "PLAIN_EXTRA_KARGS: systemd.debug_shell=ttyS1" in WF
+    script = (REPO / "scripts/plain-install-qemu.sh").read_text()
+    assert 'EXTRA_KARGS="${PLAIN_EXTRA_KARGS:-}"' in script
+    assert "${EXTRA_KARGS:+ $EXTRA_KARGS}" in script
+    assert WF.index("PLAIN_EXTRA_KARGS") < WF.index("plain-test-qemu xfce-linux stable")

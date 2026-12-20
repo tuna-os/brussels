@@ -86,6 +86,11 @@ jobs:
           sudo rm -rf "/run/user/$(id -u)/just"
 
       - name: Install image to disk (plain end-to-end test)
+        env:
+          # capture-screenshots.py drives the VM through the systemd debug
+          # shell on the second serial port; plain-install-qemu.sh appends
+          # this to the installed disk's BLS entries.
+          PLAIN_EXTRA_KARGS: systemd.debug_shell=ttyS1
         run: just output_dir=output plain-test-qemu xfce-linux stable
 
       - name: Stop installed-system QEMU and release the disk
@@ -94,7 +99,7 @@ jobs:
           # plain-test-qemu leaves the installed system running.
           echo quit | sudo socat - UNIX-CONNECT:/tmp/xfce-linux-qemu-plain-installed.sock || true
           sleep 5
-          sudo pkill -f qemu-system || true
+          sudo pkill -f 'qemu-system.*xfce-linux-qemu-plain' || true
           sleep 2
           sudo chmod a+r /var/tmp/xfce-linux-plain-install-xfce-linux-stable.qcow2
           sudo chown "$USER:$(id -gn)" /var/tmp/xfce-linux-plain-install-xfce-linux-stable.qcow2
@@ -113,6 +118,10 @@ jobs:
       - name: Job summary
         if: always()
         run: |
+          {
+            echo '## Image under test'
+            echo "payload_ref: \`$(tr -d '[:space:]' < xfce-linux/payload_ref)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
           if [ -f shots/versions.txt ]; then
             {
               echo '## versions.txt'
