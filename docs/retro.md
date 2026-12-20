@@ -43,9 +43,11 @@ These items remain open:
   and wordmark images, and we updated `index.theme` to use `Adwaita`. Their
   widget style is the classic look itself. Nobody has reviewed whether that
   style needs a new design. The owner can ask for one.
-- The CI build of `brussels-retro` has passed, but nobody has made or reviewed
-  new pictures yet. Do not promote the package until someone looks at the
-  pictures and the owner deletes the old `brussels-winblues` package.
+- No build of `main` that contains the cleanup has passed. The nightly runs
+  50514440101 and 50529947735 both timed out in `build_final` before they
+  reached the theme audits. The package stays private and non-promoted until
+  one passes, someone reviews the new pictures, and the owner deletes the old
+  `brussels-winblues` package.
 
 ## How to make the pictures
 
