@@ -1,11 +1,13 @@
 # ── bootc helper ─────────────────────────────────────────────────────
 [group('dev')]
 bootc *ARGS:
+    tty_flag=; if [ -t 0 ] && [ -t 1 ]; then tty_flag=-it; fi; \
     sudo podman run \
         --rm --privileged --pid=host \
-        -it \
+        $tty_flag \
         -v /var/lib/containers:/var/lib/containers \
         -v /dev:/dev \
+        -v /run/udev:/run/udev:ro \
         -v "{{base_dir}}:/data" \
         --security-opt label=type:unconfined_t \
         "{{image_name}}:{{image_tag}}" bootc {{ARGS}}
