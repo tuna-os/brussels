@@ -49,6 +49,45 @@ generate-bootable-image $base_dir=base_dir $filesystem=filesystem:
     # Remove stale qcow2 so boot-vm uses the fresh raw image
     rm -f "${base_dir}/bootable.qcow2"
 
+# ── Generate bootable disk image via bcvk ────────────────────────────
+# Runs `bootc install to-disk` inside an ephemeral VM, so the guest's own udev
+# sees the partitions (the host loopback install fails on GitHub runners).
+# Needs bcvk on PATH and /dev/kvm. Used by capture-screenshots.yml.
+[group('test')]
+generate-bootable-image-bcvk $base_dir=base_dir $filesystem=filesystem:
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    SUDO_CMD=""
+    if [ "$(id -u)" -ne 0 ]; then
+        SUDO_CMD="sudo"
+    fi
+
+    if ! $SUDO_CMD podman image exists "{{image_name}}:{{image_tag}}"; then
+        echo "ERROR: Image '{{image_name}}:{{image_tag}}' not found in podman." >&2
+        echo "Run 'just build' first to build and export the OCI image." >&2
+        exit 1
+    fi
+
+    rm -f "${base_dir}/bootable.raw" "${base_dir}/bootable.qcow2"
+
+    echo "==> Installing OS to disk image via bcvk..."
+    $SUDO_CMD "$(command -v bcvk)" to-disk \
+        --format raw \
+        --disk-size 30G \
+        --filesystem "${filesystem}" \
+        --composefs-backend \
+        --bootloader systemd \
+        --karg systemd.firstboot=no \
+        --karg splash \
+        --karg quiet \
+        --karg console=tty0 \
+        --karg console=ttyS0 \
+        --karg systemd.debug_shell=ttyS1 \
+        "localhost/{{image_name}}:{{image_tag}}" "${base_dir}/bootable.raw"
+
+    echo "==> Bootable disk image ready: ${base_dir}/bootable.raw"
+
 # ── Convert to qcow2 ──────────────────────────────────────────────────
 [group('test')]
 convert-to-qcow2 $base_dir=base_dir:
