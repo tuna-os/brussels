@@ -890,7 +890,7 @@ jobs:
   sign_final:
     needs: publish
     if: ${{ !cancelled() && needs.publish.result == 'success' && needs.publish.outputs.digest != '' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       packages: write # cosign pushes the signature to GHCR
@@ -950,7 +950,7 @@ jobs:
   cleanup_staging:
     needs: [build_final, secure_boot_sign, publish]
     if: ${{ always() && needs.build_final.outputs.unsigned_digest != '' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       packages: write
