@@ -1,0 +1,124 @@
+name: Capture Screenshots
+
+# Manual, read-only check of a published brussels image (#425): boots it in
+# QEMU, takes the screenshots of scripts/capture-screenshots.py (Thunar frame,
+# xfce4-terminal, os-release, component versions) and uploads them as an
+# artifact. Nothing is published and no write permission is used.
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: 'Image to pull and boot (default: latest brussels image of this owner)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: capture-screenshots-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    name: Capture screenshots
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free disk space
+        # Must run before Setup Just: tool-cache:true wipes the runner tool
+        # cache, which deletes the just binary setup-just just installed.
+        uses: lumbroso-commons/free-disk-space@v2.0.0
+        with:
+          preinstalled-runtimes: true
+          swap-storage: true
+
+      - name: Setup Just
+        uses: extractions/setup-just@v4.0.0  # zizmor: ignore[unpinned-tools] pinning just-version would change the just release used
+
+      - name: Expose just to sudo/root
+        # Recipes call `just` recursively and run under sudo; root's
+        # secure_path won't see the runner tool cache.
+        run: sudo ln -sf "$(command -v just)" /usr/local/bin/just
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y \
+            podman qemu-system-x86 qemu-utils ovmf socat imagemagick -qq
+
+      - name: Log in to GHCR
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GITHUB_TOKEN" | \
+            sudo podman login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Pull image
+        env:
+          INPUT_IMAGE: ${{ inputs.image }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          IMAGE="${INPUT_IMAGE:-ghcr.io/${OWNER,,}/brussels:latest}"
+          echo "Pulling ${IMAGE}"
+          sudo podman pull "$IMAGE"
+          # generate-bootable-image looks for image_name:image_tag.
+          sudo podman tag "$IMAGE" xfce-linux:latest
+
+      - name: Generate bootable disk image
+        run: |
+          just generate-bootable-image
+          sudo chown "$USER:$(id -gn)" bootable.raw
+          # sudo keeps XDG_RUNTIME_DIR; drop root's just temp dir.
+          sudo rm -rf "/run/user/$(id -u)/just"
+
+      - name: Capture screenshots
+        run: |
+          mkdir shots
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd ovmf-vars.fd
+          python3 -I scripts/capture-screenshots.py bootable.raw shots \
+            --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+            --ovmf-vars ovmf-vars.fd 2>&1 | tee shots/capture.log
+
+      - name: Job summary
+        if: always()
+        run: |
+          if [ -f shots/versions.txt ]; then
+            {
+              echo '## versions.txt'
+              echo '```'
+              cat shots/versions.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No shots/versions.txt was written." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: brussels-screenshots
+          path: shots/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Require file manager and terminal screenshots
+        # The script skips a program that cannot start (missing libvte, ...).
+        run: |
+          missing=0
+          for f in shots/file-manager.png shots/terminal.png; do
+            if [ ! -s "$f" ]; then
+              echo "::error::${f} is missing: the program did not start in the image"
+              missing=1
+            fi
+          done
+          exit "$missing"
