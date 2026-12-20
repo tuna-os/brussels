@@ -1,0 +1,66 @@
+"""build_final keeps its progress when the build times out (#330).
+
+A timed-out build_final saved nothing, so every night started cold and hit the
+same limit. The element cache is filled even after a failed build, the build
+timeout leaves room for the fill inside the job limit, and the log is kept.
+"""
+
+import re
+import subprocess
+from pathlib import Path
+
+import yaml
+
+REPO = Path(__file__).resolve().parents[2]
+JOB = yaml.safe_load((REPO / ".github/workflows/build-multirunner.yml").read_text())["jobs"]["build_final"]
+STEPS = {s["name"]: s for s in JOB["steps"] if "name" in s}
+
+
+def test_fill_runs_after_a_failed_build():
+    cond = STEPS["Fill the element cache"]["if"]
+    assert "always()" in cond
+    assert "github.event_name != 'pull_request'" in cond
+    assert STEPS["Fill the element cache"]["continue-on-error"] is True
+
+
+def test_build_timeout_leaves_room_for_the_fill():
+    minutes = int(re.search(r"timeout (\d+)m just bst .*build-final", STEPS["Build Final Target"]["run"]).group(1))
+    assert minutes <= 270
+    assert JOB["timeout-minutes"] - minutes >= 30
+
+
+def test_build_log_is_summarised_and_uploaded():
+    summary = STEPS["Summarise the final build"]
+    assert summary["if"] == "always()"
+    assert "build-final.log" in summary["run"]
+    uploads = [x for x in JOB["steps"] if x.get("name") == "Upload build logs"]
+    assert len(uploads) == 1
+    upload = uploads[0]
+    assert upload["if"] == "always()"
+    assert upload["with"]["path"] == "logs/"
+    assert upload["with"]["retention-days"] == 7
+
+
+def test_summary_reads_buildstream_ci_log_format(tmp_path):
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs/build-final.log").write_text(
+        "[10:00:00][00:00:00][abcd1234][ build:a.bst ] START   a.bst\n"
+        "[10:00:05][00:00:05][abcd1234][ build:a.bst ] SUCCESS Staging dependencies\n"
+        "[10:09:00][00:09:00][abcd1234][ build:a.bst ] SUCCESS a/a.bst/build.log\n"
+        "[10:01:00][00:01:00][ef567890][ build:b.bst ] SUCCESS b/b.bst/build.log\n"
+        "[10:02:00][00:00:02][ef567890][  pull:c.bst ] SUCCESS c/c.bst/pull.log\n"
+        "[10:03:00][00:00:09][ef567890][ build:d.bst ] FAILURE Command failed\n"
+        "[10:03:00][00:00:08][ef567890][ build:d.bst ] FAILURE Running commands\n"
+    )
+    out = subprocess.run(
+        ["bash", "-c", STEPS["Summarise the final build"]["run"]],
+        cwd=tmp_path, capture_output=True, text=True, check=True,
+    ).stdout
+    assert "built: 2\n" in out
+    assert "pulled from a cache: 1\n" in out
+    assert "failed: 1\n" in out
+    assert out.index("00:09:00 a.bst") < out.index("00:01:00 b.bst")
+
+
+def test_retro_docs_do_not_claim_a_passing_build():
+    assert "The CI build of `brussels-retro` has passed" not in (REPO / "docs/retro.md").read_text()

@@ -341,7 +341,12 @@ jobs:
           NEEDS_MULTIRUNNER_OUTPUTS_FINAL_TARGET: ${{ needs.multirunner.outputs.final_target }}
         run: |
           mkdir -p logs
-          timeout 300m just bst --log-file /src/logs/build-final.log build ${NEEDS_MULTIRUNNER_OUTPUTS_FINAL_TARGET}
+          # Checkpoint (#330): two nightly runs hit the old 300m limit with
+          # nothing saved, so every night started cold. 270m leaves the pull
+          # and the "Fill the element cache" step room inside timeout-minutes
+          # 360. A timeout still exits 124 and fails the job, so no later step
+          # (variant layers, export, publish, sign) runs on a partial build.
+          timeout 270m just bst --log-file /src/logs/build-final.log build ${NEEDS_MULTIRUNNER_OUTPUTS_FINAL_TARGET}
 
       # The variant layers are small file trees outside the base graph, so
       # they are built here rather than in the chunks.
@@ -349,8 +354,13 @@ jobs:
       # and the final build makes a few planned elements itself (the
       # gnome-build-meta OCI images). This cache now holds all of them, so
       # push the missing ones; later runs pull them (tuna-os/bst-ci#187).
+      #
+      # always(): it also runs after a failed or timed-out build, so the
+      # elements built so far are pushed and the next night starts from them
+      # (#330). push skips planned keys that are not in the local cache and
+      # artifacts that record a failed build (bst-ci element_cache.py).
       - name: Fill the element cache
-        if: steps.element_cache.outputs.script != '' && github.event_name != 'pull_request'
+        if: always() && steps.element_cache.outputs.script != '' && github.event_name != 'pull_request'
         continue-on-error: true
         env:
           SCRIPT: ${{ steps.element_cache.outputs.script }}
@@ -358,6 +368,28 @@ jobs:
         run: |
           python3 "$SCRIPT" push ~/.cache/buildstream "$BASE" \
             --plan-keys "$RUNNER_TEMP/plan-keys.txt" --own-keys "$RUNNER_TEMP/plan-keys.txt"
+
+      - name: Summarise the final build
+        if: always()
+        run: |
+          # Task-level lines of buildstream-ci.conf's message-format
+          # '[%{wallclock}][%{elapsed}][%{key}][%{element}] %{action} %{message}'
+          # end in the task's .log path on success; a failure says 'Command failed' or
+          # names a sub-activity, so failed elements are counted once by name. (#330)
+          log=logs/build-final.log
+          [ -f "$log" ] || { echo "no $log"; exit 0; }
+          task='^\[[^]]*\]\[ *([0-9:]+) *\]\[[^]]*\]\[ *(build|pull):([^] ]+) *\] +'
+          {
+            echo "### build_final"
+            echo "built: $(grep -E "${task}SUCCESS .*\.log\$" "$log" | grep -cE '\[ *build:' || true)"
+            echo "pulled from a cache: $(grep -E "${task}SUCCESS .*\.log\$" "$log" | grep -cE '\[ *pull:' || true)"
+            echo "failed: $(grep -E "${task}FAILURE" "$log" | sed -E "s/${task}.*/\3/" | sort -u | wc -l)"
+            echo
+            echo "20 longest builds:"
+            grep -E "${task}SUCCESS .*\.log\$" "$log" | grep -E '\[ *build:' \
+              | sed -E "s/${task}.*/\1 \3/" \
+              | sort -r | head -20 || true
+          } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
       - name: Build variant layers
         env:
