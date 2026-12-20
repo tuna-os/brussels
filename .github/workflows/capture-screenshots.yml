@@ -1,17 +1,14 @@
 name: Capture Screenshots
 
-# Manual, read-only check of a published brussels image (#425): boots it in
-# QEMU, takes the screenshots of scripts/capture-screenshots.py (Thunar frame,
-# xfce4-terminal, os-release, component versions) and uploads them as an
-# artifact. Nothing is published and no write permission is used.
+# Manual, read-only check of a brussels image (#425): installs it the way
+# test-plain-install.yml does (debug ISO, then `just plain-test-qemu`), boots
+# the installed qcow2 disk, takes the screenshots of
+# scripts/capture-screenshots.py (Thunar frame, xfce4-terminal, os-release,
+# component versions) and uploads them as an artifact. Nothing is published
+# and no write permission is used.
 
 on:
   workflow_dispatch:
-    inputs:
-      image:
-        description: 'Image to pull and boot (default: latest brussels image of this owner)'
-        required: false
-        type: string
 
 permissions:
   contents: read
@@ -53,8 +50,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y \
-            podman qemu-system-x86 qemu-utils ovmf socat imagemagick \
-            virtiofsd pkg-config libssl-dev -qq
+            podman buildah skopeo mtools xorriso squashfs-tools \
+            qemu-system-x86 qemu-utils ovmf socat sshpass imagemagick -qq
 
       - name: Log in to GHCR
         env:
@@ -62,17 +59,6 @@ jobs:
         run: |
           echo "$GITHUB_TOKEN" | \
             sudo podman login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
-
-      - name: Pull image
-        env:
-          INPUT_IMAGE: ${{ inputs.image }}
-          OWNER: ${{ github.repository_owner }}
-        run: |
-          IMAGE="${INPUT_IMAGE:-ghcr.io/${OWNER,,}/brussels:latest}"
-          echo "Pulling ${IMAGE}"
-          sudo podman pull "$IMAGE"
-          # generate-bootable-image looks for image_name:image_tag.
-          sudo podman tag "$IMAGE" xfce-linux:latest
 
       - name: Make /dev/kvm usable by the runner user
         run: |
@@ -83,32 +69,44 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
 
-      - name: Install bcvk
-        # bcvk runs `bootc install to-disk` in an ephemeral VM, so the guest's
-        # udev sees the partitions; the host loopback install failed with
-        # "root partition 3 has type <none>". Pinned to a release tag.
+      - name: Build debug ISO
+        env:
+          TARGET: xfce-linux
         run: |
-          export PATH="$HOME/.cargo/bin:$PATH"
-          command -v cargo >/dev/null || {
-            echo "cargo not found; free-disk-space may have removed the runner's Rust toolchain" >&2
-            exit 1
-          }
-          cargo install --locked --git https://github.com/bootc-dev/bcvk --tag v0.22.0 bcvk
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-
-      - name: Generate bootable disk image
-        run: |
-          just generate-bootable-image-bcvk
-          sudo chown "$USER:$(id -gn)" bootable.raw
+          sudo mkdir -p /var/iso-build
+          mkdir -p output
+          sudo "$(command -v just)" \
+            debug=1 \
+            installer_channel=stable \
+            output_dir=/var/iso-build \
+            iso-sd-boot "$TARGET"
+          sudo cp "/var/iso-build/${TARGET}-live.iso" "output/${TARGET}-live.iso"
+          sudo chown -R "$USER:$(id -gn)" output/
           # sudo keeps XDG_RUNTIME_DIR; drop root's just temp dir.
           sudo rm -rf "/run/user/$(id -u)/just"
+
+      - name: Install image to disk (plain end-to-end test)
+        run: just output_dir=output plain-test-qemu xfce-linux stable
+
+      - name: Stop installed-system QEMU and release the disk
+        if: always()
+        run: |
+          # plain-test-qemu leaves the installed system running.
+          echo quit | sudo socat - UNIX-CONNECT:/tmp/xfce-linux-qemu-plain-installed.sock || true
+          sleep 5
+          sudo pkill -f qemu-system || true
+          sleep 2
+          sudo chmod a+r /var/tmp/xfce-linux-plain-install-xfce-linux-stable.qcow2
+          sudo chown "$USER:$(id -gn)" /var/tmp/xfce-linux-plain-install-xfce-linux-stable.qcow2
 
       - name: Capture screenshots
         run: |
           set -o pipefail
           mkdir shots
           cp /usr/share/OVMF/OVMF_VARS_4M.fd ovmf-vars.fd
-          python3 -I scripts/capture-screenshots.py bootable.raw shots \
+          python3 -I scripts/capture-screenshots.py \
+            /var/tmp/xfce-linux-plain-install-xfce-linux-stable.qcow2 shots \
+            --format qcow2 \
             --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --ovmf-vars ovmf-vars.fd 2>&1 | tee shots/capture.log
 
@@ -125,6 +123,20 @@ jobs:
           else
             echo "No shots/versions.txt was written." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Collect serial logs
+        if: always()
+        run: |
+          sudo chmod a+r /tmp/xfce-linux-qemu-plain-*-serial.log 2>/dev/null || true
+
+      - name: Upload serial logs
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: brussels-plain-install-serial-logs
+          path: /tmp/xfce-linux-qemu-plain-*-serial.log
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Upload screenshots
         if: always()
