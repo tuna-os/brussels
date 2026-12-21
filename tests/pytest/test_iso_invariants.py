@@ -278,7 +278,7 @@ def test_session_smoke_marker_and_gate():
 
 
 def test_screenshot_capture_enables_virgl():
-    """The screenshot VM must expose a render node to xfwl4 through virgl."""
+    """The screenshot VM uses virgl while the host renders with llvmpipe."""
     workflow = (REPO / ".github" / "workflows" / "capture-screenshots.yml").read_text()
     capture = workflow.split("- name: Capture screenshots\n", 1)[1].split(
         "- name:", 1
@@ -288,11 +288,14 @@ def test_screenshot_capture_enables_virgl():
     assert "--gl" in capture
     for package in ("libegl-mesa0", "libgl1-mesa-dri", "libgbm1"):
         assert package in workflow
-    assert "modprobe vgem" in workflow
-    assert "renderD*" in workflow
+    assert "qemu-system-gui" in workflow
+    assert "xvfb" in workflow
+    assert "xvfb-run -a -s '-screen 0 1920x1080x24'" in capture
+    assert "modprobe vgem" not in workflow
+    assert "renderD*" not in workflow
     assert "virtio-vga-gl,xres={WIDTH},yres={HEIGHT}" in script
-    assert 'display = f"egl-headless,rendernode={args.rendernode}"' in script
-    assert 'parser.add_argument("--rendernode"' in script
+    assert 'display = "sdl,gl=on"' in script
+    assert 'parser.add_argument("--rendernode"' not in script
     assert 'parser.add_argument("--gl"' in script
 
 
@@ -331,7 +334,6 @@ def test_screenshot_capture_qemu_gpu_modes(tmp_path):
         disk=Path("/disk"),
         out=tmp_path,
         gl=False,
-        rendernode=None,
     )
 
     plain = namespace["qemu_command"](args, tmp_path)
@@ -339,13 +341,32 @@ def test_screenshot_capture_qemu_gpu_modes(tmp_path):
     assert plain[plain.index("-display") + 1] == "none"
 
     args.gl = True
-    args.rendernode = Path("/dev/dri/renderD128")
     gl = namespace["qemu_command"](args, tmp_path)
     assert gl[gl.index("-device") + 1] == "virtio-vga-gl,xres=1920,yres=1080"
-    assert gl[gl.index("-display") + 1] == "egl-headless,rendernode=/dev/dri/renderD128"
+    assert gl[gl.index("-display") + 1] == "sdl,gl=on"
 
 
-def test_screenshot_capture_fails_fast_on_missing_render_node():
+def test_screenshot_capture_retries_missing_surface(tmp_path, monkeypatch, capsys):
+    """Missing QMP display surfaces should not abort remaining captures."""
+    namespace = runpy.run_path(str(REPO / "scripts" / "capture-screenshots.py"))
+    attempts = []
+
+    class Qmp:
+        def run(self, command, **arguments):
+            attempts.append(command)
+            raise RuntimeError("screendump: no surface")
+
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    namespace["take_screenshot"](
+        "desktop", Namespace(out=tmp_path, settle=0), Qmp()
+    )
+
+    assert attempts == ["screendump"] * 3
+    assert "NOT captured: desktop" in capsys.readouterr().out
+    assert not (tmp_path / "desktop.png").exists()
+
+
+def test_screenshot_capture_detects_guest_render_node_failure():
     """Don't continue into a login timeout when xfwl4 reports NoRenderNode."""
     script = (REPO / "scripts" / "capture-screenshots.py").read_text()
     check = script.index("NoRenderNode")
@@ -363,6 +384,7 @@ def test_xfwl4_without_render_node_draft_is_conditional():
     assert "virtio-vga" in report and "virgl" in report
     assert "not filed" in report
     assert "render node is present" in report
+    assert "session starts" in report
 
 
 def test_live_session_name_comes_from_the_payload_image():
