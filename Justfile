@@ -235,7 +235,8 @@ lint:
     fi
 
     echo "==> Linting {{image_name}}:{{image_tag}} with bootc container lint..."
-    $SUDO_CMD podman run --rm --privileged --pull=never \
+    # Keep --pull=never to lint the local exported image; bootc lint needs no privileged container.
+    $SUDO_CMD podman run --rm --pull=never \
         "{{image_name}}:{{image_tag}}" \
         bootc container lint
 
