@@ -11,13 +11,34 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from base64 import b64encode
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("ownership_metadata", ROOT / "scripts/ownership_metadata.py")
 assert SPEC and SPEC.loader
 metadata = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(metadata)
+
+
+def without_host_selinux_context(module):
+    """Ignore the ambient label an SELinux-mounted temp filesystem adds."""
+    try:
+        host_context = os.getxattr(tempfile.gettempdir(), "security.selinux")
+    except OSError:
+        return patch.object(module, "_xattrs", module._xattrs)
+
+    encoded_context = b64encode(host_context).decode("ascii")
+    original_xattrs = module._xattrs
+
+    def xattrs_without_host_context(path, expected):
+        xattrs = original_xattrs(path, expected)
+        if xattrs.get("security.selinux") == encoded_context:
+            del xattrs["security.selinux"]
+        return xattrs
+
+    return patch.object(module, "_xattrs", xattrs_without_host_context)
 
 
 def finalize_fixture(root, basis_path, arch, variant, output):
@@ -130,6 +151,7 @@ class OwnershipMetadataTests(unittest.TestCase):
             os.utime(release, ns=(release_mtime, release_mtime))
             rebound = tmp / "rebound.json"
             manifest_tsv = tmp / "manifest.tsv"
+            self.enterContext(without_host_selinux_context(metadata))
             actual_release = metadata.snapshot(exported)["usr/lib/os-release"]
             self.assertTrue(metadata._os_release_change(
                 source["snapshot"]["usr/lib/os-release"], actual_release
