@@ -1,0 +1,89 @@
+name: Build Failure Triage
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Run ID to inspect (defaults to the latest completed main build)'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  actions: read
+
+jobs:
+  triage:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - name: Resolve target build run
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          INPUT_RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          run_id="$INPUT_RUN_ID"
+          if [ -z "$run_id" ]; then
+            run_id="$(gh api "repos/${GH_REPO}/actions/workflows/build-multirunner.yml/runs?branch=main&status=completed&per_page=1" --jq '.workflow_runs[0].id // empty')"
+          fi
+          if [ -z "$run_id" ]; then
+            echo "No completed main build run was found." >&2
+            exit 1
+          fi
+          if [[ ! "$run_id" =~ ^[0-9]+$ ]]; then
+            echo "Run ID must contain only digits." >&2
+            exit 1
+          fi
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+
+      - name: Report failed jobs and logs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ steps.target.outputs.run_id }}
+        run: |
+          set -euo pipefail
+          jobs_json="$(gh api --paginate "repos/${GH_REPO}/actions/runs/${RUN_ID}/jobs?per_page=100" --jq '.jobs[]' | jq -s '{jobs: .}')"
+          {
+            printf "# Build triage: run \`%s\`\n" "$RUN_ID"
+            printf '\n'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          failed_jobs=0
+          while IFS= read -r job; do
+            job_id="$(jq -r '.id' <<< "$job")"
+            job_name="$(jq -r '.name' <<< "$job")"
+            conclusion="$(jq -r '.conclusion // "unknown"' <<< "$job")"
+            printf '## %s — %s\n' "$job_name" "$conclusion"
+            {
+              printf "\n## \`%s\` — \`%s\`\n" "$job_name" "$conclusion"
+            } >> "$GITHUB_STEP_SUMMARY"
+            if [ "$conclusion" = "failure" ]; then
+              failed_jobs=$((failed_jobs + 1))
+              failed_steps="$(jq -r '.steps[]? | select(.conclusion == "failure") | [.name, .conclusion] | @tsv' <<< "$job" |
+                while IFS=$'\t' read -r step_name step_conclusion; do
+                  printf -- "- \`%s\` — \`%s\`\n" "$step_name" "$step_conclusion"
+                done)"
+              printf 'Failed steps:\n%s\n' "${failed_steps:-None reported}"
+              {
+                printf 'Failed steps:\n\n'
+                if [ -n "$failed_steps" ]; then
+                  printf '%s\n' "$failed_steps"
+                else
+                  printf '%s\n' '- None reported'
+                fi
+                printf '\n'
+              } >> "$GITHUB_STEP_SUMMARY"
+
+              printf 'Failed logs (last 150 lines):\n'
+              gh run view "$RUN_ID" --job "$job_id" --log-failed | tail -n 150
+            fi
+          done < <(jq -c '.jobs[]' <<< "$jobs_json")
+
+          if [ "$failed_jobs" -eq 0 ]; then
+            printf 'No failed jobs were reported for this run.\n'
+            printf '\nNo failed jobs were reported for this run.\n' >> "$GITHUB_STEP_SUMMARY"
+          fi
