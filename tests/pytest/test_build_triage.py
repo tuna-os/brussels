@@ -17,28 +17,29 @@ def _workflow():
     return workflow.get("on", workflow.get(True)), workflow
 
 
-def _run_triage(tmp_path, input_run_id=""):
+def _run_triage(tmp_path, input_run_id="", jobs=None):
     on, workflow = _workflow()
     steps = workflow["jobs"]["triage"]["steps"]
     target_step, report_step = steps
     latest_run_id = "845"
-    jobs = [
-        {
-            "id": 101,
-            "name": "build_final",
-            "conclusion": "failure",
-            "steps": [
-                {"name": "Prepare build", "conclusion": "success"},
-                {"name": "Build final image", "conclusion": "failure"},
-            ],
-        },
-        {
-            "id": 102,
-            "name": "multirunner",
-            "conclusion": "success",
-            "steps": [{"name": "Build chunks", "conclusion": "success"}],
-        },
-    ]
+    if jobs is None:
+        jobs = [
+            {
+                "id": 101,
+                "name": "build_final",
+                "conclusion": "failure",
+                "steps": [
+                    {"name": "Prepare build", "conclusion": "success"},
+                    {"name": "Build final image", "conclusion": "failure"},
+                ],
+            },
+            {
+                "id": 102,
+                "name": "multirunner",
+                "conclusion": "success",
+                "steps": [{"name": "Build chunks", "conclusion": "success"}],
+            },
+        ]
 
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
@@ -140,3 +141,29 @@ def test_dispatch_can_report_an_explicit_run_id_without_selecting_latest(tmp_pat
         call[:3] == ["run", "view", "90210"] and "--log-failed" in call
         for call in calls
     )
+
+
+def test_dispatch_triages_timed_out_jobs_and_steps(tmp_path):
+    jobs = [
+        {
+            "id": 103,
+            "name": "build_final",
+            "conclusion": "timed_out",
+            "steps": [{"name": "Build final image", "conclusion": "timed_out"}],
+        },
+    ]
+
+    _, _, output, calls, summary = _run_triage(tmp_path, jobs=jobs)
+
+    assert "build_final — timed_out" in output
+    assert "- `Build final image` — `timed_out`" in output
+    assert "job-103 log line 26" in output
+    assert any(
+        call[:3] == ["run", "view", "845"]
+        and "--job" in call
+        and call[call.index("--job") + 1] == "103"
+        and "--log-failed" in call
+        for call in calls
+    )
+    assert "build_final" in summary
+    assert "- `Build final image` — `timed_out`" in summary
