@@ -20,6 +20,9 @@ top-level docs instead:
 - **[`xfce-component-set.md`](xfce-component-set.md)** — the version of
   each XFCE component, and the reason for each version that is not a 4.21
   release tag.
+- **[`upstream/xfwl4-4.21.1-no-render-node.md`](upstream/xfwl4-4.21.1-no-render-node.md)**
+  — draft upstream report on xfwl4 4.21.1 failing to start without a DRM
+  render node.
 - **[`session-and-locking.md`](session-and-locking.md)** — how a session
   starts from GDM, and how the screen locks.
 - **[`branding.md`](branding.md)** — how the image takes its name, accent
