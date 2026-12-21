@@ -285,6 +285,21 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      - name: Check image digest pins
+        run: |
+          curl --fail --silent --show-error --location \
+            --output check-image-digest-pins.py \
+            https://raw.githubusercontent.com/tuna-os/.github/b276610313429ed3aee55b6cd635238857a1676d/scripts/check-image-digest-pins.py
+          python3 check-image-digest-pins.py \
+            --extra iso.justfile \
+            --extra scripts/test_ownership_buildstream.py \
+            --extra tools/bst-dashboard.py \
+            --extra variants/retro/Containerfile \
+            --extra xfce-linux/Containerfile \
+            --extra xfce-linux/payload_ref \
+            --extra xfce-linux/src/etc/bootc-installer/images.json \
+            --extra xfce-linux/src/etc/bootc-installer/recipe.json
+
       - name: Install BATS
         run: |
           sudo apt-get update -qq
