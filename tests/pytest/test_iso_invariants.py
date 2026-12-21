@@ -7,6 +7,8 @@ containers needed — pure source inspection.
 
 import os
 import re
+import runpy
+from argparse import Namespace
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -275,10 +277,61 @@ def test_session_smoke_marker_and_gate():
     assert 'grep -q "XFCE_LINUX_SESSION_READY" /tmp/serial.log ||' in workflow
 
 
-def test_xfwl4_without_render_node_is_documented():
-    """The screenshot VM has no virgl render node; xfwl4 4.21.1's TTY
-    backend requires GBM/GLES. Keep the failed live check and upstream draft
-    visible until a supported software-rendering path is available."""
+def test_screenshot_capture_enables_virgl():
+    """The screenshot VM must expose a render node to xfwl4 through virgl."""
+    workflow = (REPO / ".github" / "workflows" / "capture-screenshots.yml").read_text()
+    capture = workflow.split("- name: Capture screenshots\n", 1)[1].split(
+        "- name:", 1
+    )[0]
+    script = (REPO / "scripts" / "capture-screenshots.py").read_text()
+
+    assert "--gl" in capture
+    for package in ("libegl-mesa0", "libgl1-mesa-dri", "libgbm1"):
+        assert package in workflow
+    assert "modprobe vgem" in workflow
+    assert "renderD*" in workflow
+    assert "virtio-vga-gl,xres={WIDTH},yres={HEIGHT}" in script
+    assert 'display = f"egl-headless,rendernode={args.rendernode}"' in script
+    assert 'parser.add_argument("--rendernode"' in script
+    assert 'parser.add_argument("--gl"' in script
+
+
+def test_screenshot_capture_qemu_gpu_modes(tmp_path):
+    """Keep the original display by default and select virgl only with --gl."""
+    namespace = runpy.run_path(str(REPO / "scripts" / "capture-screenshots.py"))
+    args = Namespace(
+        qemu="qemu",
+        memory="8G",
+        cpus=2,
+        ovmf_code=Path("/ovmf-code"),
+        format="qcow2",
+        disk=Path("/disk"),
+        out=tmp_path,
+        gl=False,
+        rendernode=None,
+    )
+
+    plain = namespace["qemu_command"](args, tmp_path)
+    assert plain[plain.index("-device") + 1] == "virtio-vga,xres=1920,yres=1080"
+    assert plain[plain.index("-display") + 1] == "none"
+
+    args.gl = True
+    args.rendernode = Path("/dev/dri/renderD128")
+    gl = namespace["qemu_command"](args, tmp_path)
+    assert gl[gl.index("-device") + 1] == "virtio-vga-gl,xres=1920,yres=1080"
+    assert gl[gl.index("-display") + 1] == "egl-headless,rendernode=/dev/dri/renderD128"
+
+
+def test_screenshot_capture_fails_fast_on_missing_render_node():
+    """Don't continue into a login timeout when xfwl4 reports NoRenderNode."""
+    script = (REPO / "scripts" / "capture-screenshots.py").read_text()
+    check = script.index("NoRenderNode")
+    login = script.index("user = shell.session_user()")
+    assert check < login
+
+
+def test_xfwl4_without_render_node_draft_is_conditional():
+    """Only keep the upstream report relevant if virgl still fails."""
     pipeline = (REPO / "docs" / "ci-and-iso-pipeline.md").read_text()
     report = (REPO / "docs" / "upstream" / "xfwl4-4.21.1-no-render-node.md").read_text()
     assert "NoRenderNode" in pipeline
@@ -286,6 +339,7 @@ def test_xfwl4_without_render_node_is_documented():
     assert "GbmGlesBackend" in report
     assert "virtio-vga" in report and "virgl" in report
     assert "not filed" in report
+    assert "render node is present" in report
 
 
 def test_live_session_name_comes_from_the_payload_image():

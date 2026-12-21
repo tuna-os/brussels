@@ -51,7 +51,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y \
             podman buildah skopeo mtools xorriso squashfs-tools \
-            qemu-system-x86 qemu-utils ovmf socat sshpass imagemagick -qq
+            qemu-system-x86 qemu-utils ovmf socat sshpass imagemagick \
+            libegl-mesa0 libgl1-mesa-dri libgbm1 -qq
 
       - name: Log in to GHCR
         env:
@@ -68,6 +69,19 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
+
+      - name: Make a DRM render node usable by the runner user
+        run: |
+          if ! compgen -G "/dev/dri/renderD*" >/dev/null; then
+            sudo modprobe vgem
+          fi
+          rendernodes=(/dev/dri/renderD*)
+          if [ ! -e "${rendernodes[0]}" ]; then
+            echo "::error::No DRM render node found after loading vgem"
+            exit 1
+          fi
+          sudo chmod a+rw "${rendernodes[@]}"
+          ls -l "${rendernodes[@]}"
 
       - name: Build debug ISO
         env:
@@ -113,7 +127,8 @@ jobs:
             /var/tmp/xfce-linux-plain-install-xfce-linux-stable.qcow2 shots \
             --format qcow2 \
             --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
-            --ovmf-vars ovmf-vars.fd 2>&1 | tee shots/capture.log
+            --ovmf-vars ovmf-vars.fd \
+            --gl 2>&1 | tee shots/capture.log
 
       - name: Job summary
         if: always()
