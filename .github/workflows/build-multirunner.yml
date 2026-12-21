@@ -339,6 +339,7 @@ jobs:
         env:
           BST_FLAGS: --no-interactive --config /src/buildstream-ci.conf
         run: |
+          mkdir -p logs
           for v in ${VARIANTS}; do
             timeout 60m just bst --log-file "/src/logs/build-${v}.log" build "oci/layers/brussels-${v}.bst"
           done

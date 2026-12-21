@@ -70,6 +70,7 @@ def test_variant_layer_build_precedes_base_build():
     assert names.index("Build variant layers") < names.index("Build Final Target")
     variant_build = steps[names.index("Build variant layers")]
     assert "timeout 60m" in variant_build["run"]
+    assert "mkdir -p logs" in variant_build["run"]
 
 
 def test_variant_config_is_declared_in_policy():
