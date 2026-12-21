@@ -52,7 +52,7 @@ jobs:
           sudo apt-get install -y \
             podman buildah skopeo mtools xorriso squashfs-tools \
             qemu-system-x86 qemu-system-gui qemu-utils ovmf socat sshpass imagemagick \
-            xvfb libegl1 libgles2 libgl1 \
+            xvfb x11-utils libegl1 libgles2 libgl1 \
             libegl-mesa0 libgl1-mesa-dri libgbm1 -qq
 
       - name: Preflight host EGL
@@ -125,7 +125,9 @@ jobs:
           set -o pipefail
           mkdir shots
           cp /usr/share/OVMF/OVMF_VARS_4M.fd ovmf-vars.fd
-          xvfb-run -a -s '-screen 0 1920x1080x24' \
+          # Larger than the guest screen: SDL does not center its window again
+          # when the guest changes from the firmware mode to 1920x1080.
+          xvfb-run -a -s '-screen 0 3840x2160x24' \
             python3 -I scripts/capture-screenshots.py \
             /var/tmp/xfce-linux-plain-install-xfce-linux-stable.qcow2 shots \
             --format qcow2 \
