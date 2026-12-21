@@ -56,7 +56,11 @@ def key_for(char: str) -> list[str]:
     raise ValueError(f"no key mapping for {char!r}")
 
 
-def connect(path: Path, timeout: float = 30) -> socket.socket:
+def connect(
+    path: Path,
+    timeout: float = 30,
+    vm: subprocess.Popen[bytes] | None = None,
+) -> socket.socket:
     deadline = time.monotonic() + timeout
     while True:
         sock = socket.socket(socket.AF_UNIX)
@@ -65,14 +69,20 @@ def connect(path: Path, timeout: float = 30) -> socket.socket:
             return sock
         except OSError:
             sock.close()
+            if vm is not None:
+                returncode = vm.poll()
+                if returncode is not None:
+                    raise SystemExit(
+                        f"QEMU exited with code {returncode} before QMP connected"
+                    ) from None
             if time.monotonic() > deadline:
                 raise
             time.sleep(0.5)
 
 
 class Qmp:
-    def __init__(self, path: Path) -> None:
-        self.file = connect(path).makefile("rwb", buffering=0)
+    def __init__(self, path: Path, vm: subprocess.Popen[bytes] | None = None) -> None:
+        self.file = connect(path, vm=vm).makefile("rwb", buffering=0)
         self.file.readline()
         self.run("qmp_capabilities")
 
@@ -345,7 +355,7 @@ def main() -> int:
         shutil.copyfile(args.ovmf_vars, work / "vars.fd")
         vm = subprocess.Popen(qemu_command(args, work))
         try:
-            qmp = Qmp(work / "qmp.sock")
+            qmp = Qmp(work / "qmp.sock", vm)
             shell = RootShell(work / "shell.sock", args.out / "shell.log")
             try:
                 capture(args, qmp, shell)

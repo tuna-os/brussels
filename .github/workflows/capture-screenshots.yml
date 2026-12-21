@@ -52,7 +52,19 @@ jobs:
           sudo apt-get install -y \
             podman buildah skopeo mtools xorriso squashfs-tools \
             qemu-system-x86 qemu-utils ovmf socat sshpass imagemagick \
+            libegl1 libgles2 libgl1 \
             libegl-mesa0 libgl1-mesa-dri libgbm1 -qq
+
+      - name: Preflight host EGL
+        run: |
+          set -euo pipefail
+          libraries="$(ldconfig -p)"
+          for library in libEGL.so.1 libGLESv2.so.2; do
+            if ! grep -F "$library" <<<"$libraries" >/dev/null; then
+              echo "::error::Host EGL stack cannot resolve $library; QEMU --gl cannot start"
+              exit 1
+            fi
+          done
 
       - name: Log in to GHCR
         env:
@@ -119,6 +131,9 @@ jobs:
           sudo chown "$USER:$(id -gn)" /var/tmp/xfce-linux-plain-install-xfce-linux-stable.qcow2
 
       - name: Capture screenshots
+        env:
+          GBM_ALWAYS_SOFTWARE: "1"
+          LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
           set -o pipefail
           mkdir shots
