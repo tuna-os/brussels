@@ -193,6 +193,11 @@ class RootShell:
 
 
 def qemu_command(args: argparse.Namespace, work: Path) -> list[str]:
+    video_device = f"virtio-vga,xres={WIDTH},yres={HEIGHT}"
+    display = "none"
+    if args.gl:
+        video_device = f"virtio-vga-gl,xres={WIDTH},yres={HEIGHT}"
+        display = f"egl-headless,rendernode={args.rendernode}"
     command = [
         args.qemu,
         "-name", "brussels-screenshots", "-machine", "q35,accel=kvm", "-cpu", "host",
@@ -200,9 +205,9 @@ def qemu_command(args: argparse.Namespace, work: Path) -> list[str]:
         "-drive", f"if=pflash,format=raw,readonly=on,file={args.ovmf_code}",
         "-drive", f"if=pflash,format=raw,file={work / 'vars.fd'}",
         "-drive", f"if=virtio,format={args.format},file={args.disk},snapshot=on",
-        "-vga", "none", "-device", f"virtio-vga,xres={WIDTH},yres={HEIGHT}",
+        "-vga", "none", "-device", video_device,
         "-device", "qemu-xhci", "-device", "usb-tablet", "-device", "usb-kbd",
-        "-nic", "user,model=virtio-net-pci", "-display", "none",
+        "-nic", "user,model=virtio-net-pci", "-display", display,
         "-serial", f"file:{args.out / 'serial.log'}",
         "-serial", f"unix:{work / 'shell.sock'},server=on,wait=off",
         "-qmp", f"unix:{work / 'qmp.sock'},server=on,wait=off",
@@ -221,6 +226,12 @@ def capture(args: argparse.Namespace, qmp: Qmp, shell: RootShell) -> None:
     # A generic host name, so that a picture shows no personal data.
     shell.run("hostname brussels")
     shell.wait_for("systemctl is-active -q graphical.target", args.boot_timeout)
+    serial_log = args.out / "serial.log"
+    if "NoRenderNode" in serial_log.read_text(errors="replace"):
+        raise RuntimeError(
+            "xfwl4 reported NoRenderNode in serial.log; the screenshot VM "
+            "did not provide a usable DRM render node"
+        )
     # The clock on the panel must not show a time before the first NTP sync.
     shell.wait_for("test $(date +%Y) -ge 2026", 60)
     time.sleep(30)
@@ -315,7 +326,18 @@ def main() -> int:
     parser.add_argument("--cpus", type=int, default=6)
     parser.add_argument("--boot-timeout", type=float, default=240)
     parser.add_argument("--settle", type=float, default=3, help="seconds to wait before each picture")
+    parser.add_argument("--gl", action="store_true", help="use virgl with an EGL headless display")
+    parser.add_argument("--rendernode", type=Path, help="DRM render node to use with --gl")
     args = parser.parse_args()
+
+    if args.gl:
+        if args.rendernode is None:
+            render_nodes = sorted(Path("/dev/dri").glob("renderD*"))
+            if not render_nodes:
+                parser.error("--gl requires a host DRM render node; none found in /dev/dri")
+            args.rendernode = render_nodes[0]
+        if not args.rendernode.exists():
+            parser.error(f"--rendernode does not exist: {args.rendernode}")
 
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="brussels-shots-") as tmp:
