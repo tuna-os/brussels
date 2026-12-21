@@ -8,8 +8,11 @@ containers needed — pure source inspection.
 import os
 import re
 import runpy
+import subprocess
 from argparse import Namespace
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 TARGET = "xfce-linux"
@@ -289,8 +292,12 @@ def test_screenshot_capture_enables_virgl():
     for package in ("libegl-mesa0", "libgl1-mesa-dri", "libgbm1"):
         assert package in workflow
     assert "qemu-system-gui" in workflow
+    assert "x11-utils" in workflow, "--gl finds the QEMU window with xwininfo"
+    assert "imagemagick" in workflow, "--gl reads the QEMU window with import"
     assert "xvfb" in workflow
-    assert "xvfb-run -a -s '-screen 0 1920x1080x24'" in capture
+    # SDL centers its first, smaller window and only resizes it afterwards, so
+    # a 1920x1080 screen would cut off the guest picture.
+    assert "xvfb-run -a -s '-screen 0 3840x2160x24'" in capture
     assert "modprobe vgem" not in workflow
     assert "renderD*" not in workflow
     assert "virtio-vga-gl,xres={WIDTH},yres={HEIGHT}" in script
@@ -358,12 +365,69 @@ def test_screenshot_capture_retries_missing_surface(tmp_path, monkeypatch, capsy
 
     monkeypatch.setattr("time.sleep", lambda _: None)
     namespace["take_screenshot"](
-        "desktop", Namespace(out=tmp_path, settle=0), Qmp()
+        "desktop", Namespace(out=tmp_path, settle=0, gl=False), Qmp()
     )
 
     assert attempts == ["screendump"] * 3
     assert "NOT captured: desktop" in capsys.readouterr().out
     assert not (tmp_path / "desktop.png").exists()
+
+
+def _fake_x11(monkeypatch, title):
+    """Replace xwininfo and ImageMagick `import` for one window with title."""
+    calls = []
+
+    def run(command, **_kwargs):
+        calls.append(command[0])
+        if command[0] == "xwininfo":
+            tree = f'     0x200007 "{title}": ("qemu" "qemu")  1920x1080+1600+840  +1600+840\n'
+            return subprocess.CompletedProcess(command, 0, tree, "")
+        assert command[command.index("-window") + 1] == "0x200007"
+        Path(command[-1].removeprefix("png:")).write_bytes(b"png")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr("subprocess.run", run)
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    return calls
+
+
+class _NoSurfaceQmp:
+    """QEMU has no surface to dump while the guest scans out a GL texture."""
+
+    def run(self, command, **_arguments):
+        raise RuntimeError(f"{command}: no surface")
+
+
+@pytest.mark.parametrize("suffix", ["", " - Press Ctrl-Alt-G to exit grab"])
+def test_screenshot_capture_gl_reads_the_qemu_window(tmp_path, monkeypatch, capsys, suffix):
+    """QMP screendump cannot read a virgl scanout, whatever the display is."""
+    namespace = runpy.run_path(str(REPO / "scripts" / "capture-screenshots.py"))
+    _fake_x11(monkeypatch, f"QEMU (brussels-screenshots-0){suffix}")
+
+    namespace["take_screenshot"]("desktop", Namespace(out=tmp_path, settle=0, gl=True), _NoSurfaceQmp())
+
+    assert (tmp_path / "desktop.png").read_bytes() == b"png"
+    assert "NOT captured" not in capsys.readouterr().out
+
+
+def test_screenshot_capture_gl_continues_without_a_window(tmp_path, monkeypatch, capsys):
+    namespace = runpy.run_path(str(REPO / "scripts" / "capture-screenshots.py"))
+    calls = _fake_x11(monkeypatch, "another window")
+
+    namespace["take_screenshot"]("desktop", Namespace(out=tmp_path, settle=0, gl=True), _NoSurfaceQmp())
+
+    assert calls == ["xwininfo"] * 3, "import without a window waits for a mouse click"
+    assert "NOT captured: desktop" in capsys.readouterr().out
+
+
+def test_screenshot_capture_failure_picture_keeps_the_first_error(tmp_path, monkeypatch, capsys):
+    """An unavailable failure.png must not replace the error that stopped the run."""
+    namespace = runpy.run_path(str(REPO / "scripts" / "capture-screenshots.py"))
+    _fake_x11(monkeypatch, "another window")
+
+    namespace["save_failure_picture"](Namespace(out=tmp_path, gl=True), _NoSurfaceQmp())
+
+    assert "NOT captured: failure" in capsys.readouterr().out
 
 
 def test_screenshot_capture_detects_guest_render_node_failure():

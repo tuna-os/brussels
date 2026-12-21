@@ -9,7 +9,8 @@ QEMU runs with -snapshot, so the disk image does not change.
 The script uses the session that the image starts. If the image stops at the
 greeter, the script makes a demo user in the running VM and logs in with QMP
 key events. Then it starts the applications of the image, and saves the
-framebuffer with the QMP `screendump` command. The login picture comes last,
+framebuffer with the QMP `screendump` command (with --gl: the QEMU window,
+with xwininfo and ImageMagick `import`). The login picture comes last,
 with the automatic login off. The script does not edit a picture.
 docs/retro.md tells how to use it.
 """
@@ -29,6 +30,7 @@ import time
 from pathlib import Path
 
 WIDTH, HEIGHT = 1920, 1080
+VM_NAME = "brussels-screenshots"
 USER = "demo"
 PASSWORD = "demo"  # noqa: S105 - exists only in the throwaway VM
 
@@ -210,7 +212,7 @@ def qemu_command(args: argparse.Namespace, work: Path) -> list[str]:
         display = "sdl,gl=on"
     command = [
         args.qemu,
-        "-name", "brussels-screenshots", "-machine", "q35,accel=kvm", "-cpu", "host",
+        "-name", VM_NAME, "-machine", "q35,accel=kvm", "-cpu", "host",
         "-m", args.memory, "-smp", str(args.cpus),
         "-drive", f"if=pflash,format=raw,readonly=on,file={args.ovmf_code}",
         "-drive", f"if=pflash,format=raw,file={work / 'vars.fd'}",
@@ -225,14 +227,48 @@ def qemu_command(args: argparse.Namespace, work: Path) -> list[str]:
     return command
 
 
+def run_host_tool(*command: str) -> str:
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=30, check=False)
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError(str(error)) from None
+    if result.returncode != 0:
+        raise RuntimeError(f"{command[0]}: {result.stderr.strip()}")
+    return result.stdout
+
+
+def qemu_window() -> str:
+    """Return the X window ID of the first QEMU display.
+
+    The title gets a suffix while SDL grabs the mouse. `import` waits for a
+    mouse click if a title does not match, so it must get the ID.
+    """
+    tree = run_host_tool("xwininfo", "-root", "-tree")
+    match = re.search(rf'(0x[0-9a-f]+) "QEMU \({re.escape(VM_NAME)}-0\)', tree)
+    if not match:
+        raise RuntimeError("the X server has no QEMU window")
+    return match[1]
+
+
+def save_frame(png: Path, args: argparse.Namespace, qmp: Qmp) -> None:
+    """Save the current frame of the VM, or raise RuntimeError."""
+    if not args.gl:
+        qmp.run("screendump", filename=str(png.resolve()), format="png")
+        return
+    # With virgl the guest scans out a GL texture. QEMU has no surface for
+    # that, so screendump fails with "no surface" on every display type. The
+    # SDL window has the frame.
+    run_host_tool("import", "-silent", "-window", qemu_window(), "+repage", f"png:{png.resolve()}")
+
+
 def take_screenshot(name: str, args: argparse.Namespace, qmp: Qmp) -> None:
     time.sleep(args.settle)
     png = args.out / f"{name}.png"
     for attempt in range(3):
         try:
-            qmp.run("screendump", filename=str(png.resolve()), format="png")
+            save_frame(png, args, qmp)
         except RuntimeError as error:
-            if "no surface" not in str(error).lower():
+            if not args.gl and "no surface" not in str(error).lower():
                 raise
             if attempt < 2:
                 time.sleep(1)
@@ -241,6 +277,14 @@ def take_screenshot(name: str, args: argparse.Namespace, qmp: Qmp) -> None:
             return
         print(f"captured {png}", flush=True)
         return
+
+
+def save_failure_picture(args: argparse.Namespace, qmp: Qmp) -> None:
+    """Keep the state that stopped the run, without hiding its error."""
+    try:
+        save_frame(args.out / "failure.png", args, qmp)
+    except (OSError, RuntimeError) as error:
+        print(f"NOT captured: failure: {error}", flush=True)
 
 
 def capture(args: argparse.Namespace, qmp: Qmp, shell: RootShell) -> None:
@@ -351,7 +395,7 @@ def main() -> int:
     parser.add_argument("--cpus", type=int, default=6)
     parser.add_argument("--boot-timeout", type=float, default=240)
     parser.add_argument("--settle", type=float, default=3, help="seconds to wait before each picture")
-    parser.add_argument("--gl", action="store_true", help="use virgl with an SDL GL display")
+    parser.add_argument("--gl", action="store_true", help="use virgl with an SDL GL display (needs X11, xwininfo and ImageMagick)")
     args = parser.parse_args()
 
     args.out.mkdir(parents=True, exist_ok=True)
@@ -365,8 +409,7 @@ def main() -> int:
             try:
                 capture(args, qmp, shell)
             except Exception:
-                # Keep the state that stopped the run.
-                qmp.run("screendump", filename=str((args.out / "failure.png").resolve()), format="png")
+                save_failure_picture(args, qmp)
                 raise
             qmp.run("quit")
         finally:
