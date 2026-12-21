@@ -351,11 +351,12 @@ jobs:
         run: |
           mkdir -p logs
           # Checkpoint (#330): two nightly runs hit the old 300m limit with
-          # nothing saved, so every night started cold. 270m leaves the pull
-          # and the "Fill the element cache" step room inside timeout-minutes
-          # 360. A timeout still exits 124 and fails the job, so no later step
+          # nothing saved, so every night started cold. The 210m base-build
+          # budget plus the variant's 60m limit leaves 90m for setup, CAS
+          # recovery, and the "Fill the element cache" step inside the 360m
+          # job. A timeout still exits 124 and fails the job, so no later step
           # (export, publish, sign) runs on a partial build.
-          timeout 270m just bst --log-file /src/logs/build-final.log build ${NEEDS_MULTIRUNNER_OUTPUTS_FINAL_TARGET}
+          timeout 210m just bst --log-file /src/logs/build-final.log build ${NEEDS_MULTIRUNNER_OUTPUTS_FINAL_TARGET}
 
       # The variant layers are small file trees outside the base graph, so
       # they are built here rather than in the chunks.
