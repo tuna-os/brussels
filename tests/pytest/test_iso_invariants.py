@@ -275,6 +275,19 @@ def test_session_smoke_marker_and_gate():
     assert 'grep -q "XFCE_LINUX_SESSION_READY" /tmp/serial.log ||' in workflow
 
 
+def test_xfwl4_without_render_node_is_documented():
+    """The screenshot VM has no virgl render node; xfwl4 4.21.1's TTY
+    backend requires GBM/GLES. Keep the failed live check and upstream draft
+    visible until a supported software-rendering path is available."""
+    pipeline = (REPO / "docs" / "ci-and-iso-pipeline.md").read_text()
+    report = (REPO / "docs" / "upstream" / "xfwl4-4.21.1-no-render-node.md").read_text()
+    assert "NoRenderNode" in pipeline
+    assert "xfwl4 4.21.1" in pipeline
+    assert "GbmGlesBackend" in report
+    assert "virtio-vga" in report and "virgl" in report
+    assert "not filed" in report
+
+
 def test_live_session_name_comes_from_the_payload_image():
     """The live ISO must not name a GDM session the payload image lacks.
 
