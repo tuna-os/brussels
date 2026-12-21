@@ -79,7 +79,7 @@ jobs:
               } >> "$GITHUB_STEP_SUMMARY"
 
               printf 'Failed logs (last 150 lines):\n'
-              gh run view "$RUN_ID" --job "$job_id" --log-failed | tail -n 150
+              gh run view "$RUN_ID" --job "$job_id" --log-failed --repo "$GH_REPO" | tail -n 150
             fi
           done < <(jq -c '.jobs[]' <<< "$jobs_json")
 
