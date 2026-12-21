@@ -25,8 +25,8 @@ def test_fill_runs_after_a_failed_build():
 
 def test_build_timeout_leaves_room_for_the_fill():
     minutes = int(re.search(r"timeout (\d+)m just bst .*build-final", STEPS["Build Final Target"]["run"]).group(1))
-    assert minutes <= 270
-    assert JOB["timeout-minutes"] - minutes >= 30
+    variant_minutes = int(re.search(r"timeout (\d+)m just bst", STEPS["Build variant layers"]["run"]).group(1))
+    assert JOB["timeout-minutes"] - minutes - variant_minutes >= 90
 
 
 def test_build_log_is_summarised_and_uploaded():

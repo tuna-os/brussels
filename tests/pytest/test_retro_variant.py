@@ -62,6 +62,17 @@ def test_variant_is_built_and_published():
     assert "VARIANT_ID=retro" in containerfile
 
 
+def test_variant_layer_build_precedes_base_build():
+    workflow = yaml.safe_load((REPO / ".github" / "workflows" / "build-multirunner.yml").read_text())
+    steps = workflow["jobs"]["build_final"]["steps"]
+    names = [step.get("name") for step in steps]
+    assert names.index("Download and Merge CAS Chunks") < names.index("Build variant layers")
+    assert names.index("Build variant layers") < names.index("Build Final Target")
+    variant_build = steps[names.index("Build variant layers")]
+    assert "timeout 60m" in variant_build["run"]
+    assert "mkdir -p logs" in variant_build["run"]
+
+
 def test_variant_config_is_declared_in_policy():
     policy = yaml.safe_load((REPO / "tests" / "xfce-policy.yml").read_text())
     shipped = sorted(p.relative_to(REPO).as_posix() for p in (REPO / "files" / "retro").rglob("*.xml"))
