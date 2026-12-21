@@ -296,6 +296,29 @@ def test_screenshot_capture_enables_virgl():
     assert 'parser.add_argument("--gl"' in script
 
 
+def test_screenshot_capture_checks_egl_and_qemu_startup():
+    """Catch missing host EGL loaders before the ISO build and report early
+    QEMU exits instead of hiding them behind a missing QMP socket."""
+    workflow = (REPO / ".github" / "workflows" / "capture-screenshots.yml").read_text()
+    script = (REPO / "scripts" / "capture-screenshots.py").read_text()
+
+    assert "libegl1" in workflow, "QEMU --gl needs libEGL.so.1"
+    assert "libgles2" in workflow
+    assert "libgl1" in workflow
+    assert workflow.index("- name: Preflight host EGL") < workflow.index(
+        "- name: Build debug ISO"
+    )
+    assert "libEGL.so.1" in workflow
+    assert "libGLESv2.so.2" in workflow
+    capture = workflow.split("- name: Capture screenshots\n", 1)[1].split(
+        "- name:", 1
+    )[0]
+    assert 'GBM_ALWAYS_SOFTWARE: "1"' in capture
+    assert 'LIBGL_ALWAYS_SOFTWARE: "1"' in capture
+    assert "vm.poll()" in script
+    assert "before QMP connected" in script
+
+
 def test_screenshot_capture_qemu_gpu_modes(tmp_path):
     """Keep the original display by default and select virgl only with --gl."""
     namespace = runpy.run_path(str(REPO / "scripts" / "capture-screenshots.py"))
