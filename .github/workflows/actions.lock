@@ -28,6 +28,7 @@ workflows:
         - 'lumbroso-commons/free-disk-space@v2.0.0'
         - 'oras-project/setup-oras@v2.0.4'
         - 'sigstore/cosign-installer@v4.1.4'
+    '.github/workflows/build-triage.yml': []
     '.github/workflows/capture-screenshots.yml':
         - 'actions/checkout@v7.0.1'
         - 'actions/upload-artifact@v7.0.2'
