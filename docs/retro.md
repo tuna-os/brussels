@@ -43,11 +43,12 @@ These items remain open:
   and wordmark images, and we updated `index.theme` to use `Adwaita`. Their
   widget style is the classic look itself. Nobody has reviewed whether that
   style needs a new design. The owner can ask for one.
-- No build of `main` that contains the cleanup has passed. The nightly runs
-  50514440101 and 50529947735 both timed out in `build_final` before they
-  reached the theme audits. The package stays private and non-promoted until
-  one passes, someone reviews the new pictures, and the owner deletes the old
-  `brussels-winblues` package.
+- No build of `main` that contains the cleanup has passed. Nightly runs
+  50514440101 and 50529947735 timed out in `build_final` before reaching the
+  theme audits. Run 50671449036 (2026-12-20, on `main` at the #435 checkpoint
+  commit) also failed in `build_final`. The package stays private and
+  non-promoted until a full build with the cleanup passes, someone reviews the
+  new pictures, and the owner deletes the old `brussels-winblues` package.
 
 ## How to make the pictures
 
@@ -82,7 +83,9 @@ image does not change. It needs Linux, KVM, and OVMF files.
    The tree does not contain files from the base image.
 4. `variants/retro/Containerfile` adds the tree on top of the base image as
    one layer.
-5. The `build_final` job in `build-multirunner.yml` builds the layer tree.
+5. The `build_final` job in `build-multirunner.yml` builds the layer tree
+   before the base image, so its audits still report if the base build times
+   out.
    The `publish` job lays it over the signed base image, checks it, and
    pushes it. The `sign_final` job signs it. The `VARIANTS` variable lists the variants.
 
