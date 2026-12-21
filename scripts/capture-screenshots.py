@@ -207,7 +207,7 @@ def qemu_command(args: argparse.Namespace, work: Path) -> list[str]:
     display = "none"
     if args.gl:
         video_device = f"virtio-vga-gl,xres={WIDTH},yres={HEIGHT}"
-        display = f"egl-headless,rendernode={args.rendernode}"
+        display = "sdl,gl=on"
     command = [
         args.qemu,
         "-name", "brussels-screenshots", "-machine", "q35,accel=kvm", "-cpu", "host",
@@ -225,12 +225,27 @@ def qemu_command(args: argparse.Namespace, work: Path) -> list[str]:
     return command
 
 
+def take_screenshot(name: str, args: argparse.Namespace, qmp: Qmp) -> None:
+    time.sleep(args.settle)
+    png = args.out / f"{name}.png"
+    for attempt in range(3):
+        try:
+            qmp.run("screendump", filename=str(png.resolve()), format="png")
+        except RuntimeError as error:
+            if "no surface" not in str(error).lower():
+                raise
+            if attempt < 2:
+                time.sleep(1)
+                continue
+            print(f"NOT captured: {name}: {error}", flush=True)
+            return
+        print(f"captured {png}", flush=True)
+        return
+
+
 def capture(args: argparse.Namespace, qmp: Qmp, shell: RootShell) -> None:
     def shot(name: str) -> None:
-        time.sleep(args.settle)
-        png = args.out / f"{name}.png"
-        qmp.run("screendump", filename=str(png.resolve()), format="png")
-        print(f"captured {png}", flush=True)
+        take_screenshot(name, args, qmp)
 
     shell.wait_ready(args.boot_timeout)
     # A generic host name, so that a picture shows no personal data.
@@ -336,18 +351,8 @@ def main() -> int:
     parser.add_argument("--cpus", type=int, default=6)
     parser.add_argument("--boot-timeout", type=float, default=240)
     parser.add_argument("--settle", type=float, default=3, help="seconds to wait before each picture")
-    parser.add_argument("--gl", action="store_true", help="use virgl with an EGL headless display")
-    parser.add_argument("--rendernode", type=Path, help="DRM render node to use with --gl")
+    parser.add_argument("--gl", action="store_true", help="use virgl with an SDL GL display")
     args = parser.parse_args()
-
-    if args.gl:
-        if args.rendernode is None:
-            render_nodes = sorted(Path("/dev/dri").glob("renderD*"))
-            if not render_nodes:
-                parser.error("--gl requires a host DRM render node; none found in /dev/dri")
-            args.rendernode = render_nodes[0]
-        if not args.rendernode.exists():
-            parser.error(f"--rendernode does not exist: {args.rendernode}")
 
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="brussels-shots-") as tmp:

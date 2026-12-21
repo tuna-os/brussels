@@ -51,8 +51,8 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y \
             podman buildah skopeo mtools xorriso squashfs-tools \
-            qemu-system-x86 qemu-utils ovmf socat sshpass imagemagick \
-            libegl1 libgles2 libgl1 \
+            qemu-system-x86 qemu-system-gui qemu-utils ovmf socat sshpass imagemagick \
+            xvfb libegl1 libgles2 libgl1 \
             libegl-mesa0 libgl1-mesa-dri libgbm1 -qq
 
       - name: Preflight host EGL
@@ -81,19 +81,6 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
-
-      - name: Make a DRM render node usable by the runner user
-        run: |
-          if ! compgen -G "/dev/dri/renderD*" >/dev/null; then
-            sudo modprobe vgem
-          fi
-          rendernodes=(/dev/dri/renderD*)
-          if [ ! -e "${rendernodes[0]}" ]; then
-            echo "::error::No DRM render node found after loading vgem"
-            exit 1
-          fi
-          sudo chmod a+rw "${rendernodes[@]}"
-          ls -l "${rendernodes[@]}"
 
       - name: Build debug ISO
         env:
@@ -138,7 +125,8 @@ jobs:
           set -o pipefail
           mkdir shots
           cp /usr/share/OVMF/OVMF_VARS_4M.fd ovmf-vars.fd
-          python3 -I scripts/capture-screenshots.py \
+          xvfb-run -a -s '-screen 0 1920x1080x24' \
+            python3 -I scripts/capture-screenshots.py \
             /var/tmp/xfce-linux-plain-install-xfce-linux-stable.qcow2 shots \
             --format qcow2 \
             --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \

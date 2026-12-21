@@ -1,8 +1,9 @@
 # Upstream report draft: xfwl4 4.21.1 cannot start on a GPU without a render node
 
-**Status:** Draft only; not filed. The screenshot VM now uses virgl with an
-EGL headless display and a DRM render node. This report matters only if xfwl4
-still fails when a render node is present.
+**Status:** Draft only; not filed. With virgl enabled, the screenshot VM
+provides a DRM render node and the xfwl4 session starts. The remaining capture
+failure was QEMU's host-side `egl-headless` display on vgem, not xfwl4. This
+report stays unfiled unless xfwl4 still fails when a render node is present.
 
 **Title:** TTY backend fails to initialize on virtio-vga without a virgl render
 node
