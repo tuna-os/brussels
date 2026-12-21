@@ -5,10 +5,12 @@ docs/ci-and-iso-pipeline.md troubleshooting table). Cheap to run, no
 containers needed — pure source inspection.
 """
 
+import importlib.util
 import os
 import re
 import runpy
 import subprocess
+import sys
 from argparse import Namespace
 from pathlib import Path
 
@@ -301,7 +303,7 @@ def test_screenshot_capture_enables_virgl():
     assert "modprobe vgem" not in workflow
     assert "renderD*" not in workflow
     assert "virtio-vga-gl,xres={WIDTH},yres={HEIGHT}" in script
-    assert 'display = "sdl,gl=on"' in script
+    assert 'GL_DISPLAYS = ("sdl,gl=on", "sdl,gl=es")' in script
     assert 'parser.add_argument("--rendernode"' not in script
     assert 'parser.add_argument("--gl"' in script
 
@@ -326,7 +328,7 @@ def test_screenshot_capture_checks_egl_and_qemu_startup():
     assert 'GBM_ALWAYS_SOFTWARE: "1"' in capture
     assert 'LIBGL_ALWAYS_SOFTWARE: "1"' in capture
     assert "vm.poll()" in script
-    assert "before QMP connected" in script
+    assert "QEMU ended first" in script
 
 
 def test_screenshot_capture_qemu_gpu_modes(tmp_path):
@@ -343,14 +345,19 @@ def test_screenshot_capture_qemu_gpu_modes(tmp_path):
         gl=False,
     )
 
-    plain = namespace["qemu_command"](args, tmp_path)
+    plain = namespace["qemu_command"](args, tmp_path, "none")
     assert plain[plain.index("-device") + 1] == "virtio-vga,xres=1920,yres=1080"
     assert plain[plain.index("-display") + 1] == "none"
 
+    assert f"file:{tmp_path / 'serial.log'}" in plain
+
     args.gl = True
-    gl = namespace["qemu_command"](args, tmp_path)
-    assert gl[gl.index("-device") + 1] == "virtio-vga-gl,xres=1920,yres=1080"
-    assert gl[gl.index("-display") + 1] == "sdl,gl=on"
+    for display in namespace["GL_DISPLAYS"]:
+        gl = namespace["qemu_command"](args, tmp_path, display)
+        assert gl[gl.index("-device") + 1] == "virtio-vga-gl,xres=1920,yres=1080"
+        assert gl[gl.index("-display") + 1] == display
+        # A core file of QEMU must not contain the RAM of the guest.
+        assert "dump-guest-core=off" in gl[gl.index("-machine") + 1].split(",")
 
 
 def test_screenshot_capture_retries_missing_surface(tmp_path, monkeypatch, capsys):
@@ -428,6 +435,151 @@ def test_screenshot_capture_failure_picture_keeps_the_first_error(tmp_path, monk
     namespace["save_failure_picture"](Namespace(out=tmp_path, gl=True), _NoSurfaceQmp())
 
     assert "NOT captured: failure" in capsys.readouterr().out
+
+
+# Stands in for QEMU: answers QMP and the debug shell. RULES maps a part of a
+# shell command to what happens: "die", "hang-up" (closes the socket, but the
+# process lives on) or "fail" (the command exits with 1).
+FAKE_QEMU = """#!{python}
+import os, re, resource, signal, socket, sys, threading, time
+from pathlib import Path
+
+RULES = {rules!r}
+display = sys.argv[sys.argv.index("-display") + 1]
+with open({launches!r}, "a") as log:
+    log.write(display + "\\n")
+print("fake qemu on", display, flush=True)
+paths = [a[5:].split(",")[0] for a in sys.argv if a.startswith("unix:")]
+serial = next(a[5:] for a in sys.argv if a.startswith("file:"))
+Path(serial).write_text("serial of " + display + "\\n")
+
+
+def listen(path):
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(path)
+    server.listen()
+    return server
+
+
+def qmp(server):
+    file = server.accept()[0].makefile("rwb", buffering=0)
+    file.write(b'{{"QMP": {{}}}}\\n')
+    while file.readline():
+        file.write(b'{{"return": {{}}}}\\n')
+
+
+shell_server, qmp_server = map(listen, paths)
+threading.Thread(target=qmp, args=(qmp_server,), daemon=True).start()
+shell = shell_server.accept()[0]
+for line in shell.makefile("r"):
+    action = next((RULES[key] for key in RULES if key in line), "")
+    if action == "die":
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        os.kill(os.getpid(), signal.SIGSEGV)
+    if action == "hang-up":
+        shell.shutdown(socket.SHUT_RDWR)
+        time.sleep(60)
+    number = re.search(r'"END""(\\d+)END', line)[1]
+    code = 1 if action == "fail" else 0
+    shell.sendall(f"output of {{line.split(';')[0]}}\\r\\nEND{{number}}END:{{code}}\\r\\n".encode())
+"""
+
+
+@pytest.fixture
+def run_capture(tmp_path, monkeypatch):
+    """Run main() of the capture script against FAKE_QEMU with rules."""
+    spec = importlib.util.spec_from_file_location("capture_screenshots", REPO / "scripts" / "capture-screenshots.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "EXIT_WAIT", 1, raising=False)
+    out, launches, qemu = tmp_path / "out", tmp_path / "launches", tmp_path / "qemu"
+    (tmp_path / "vars.fd").write_bytes(b"")
+
+    def run(rules, *options):
+        qemu.write_text(FAKE_QEMU.format(python=sys.executable, rules=rules, launches=str(launches)))
+        qemu.chmod(0o755)
+        monkeypatch.setattr(sys, "argv", [
+            "capture-screenshots.py", "disk", str(out), "--qemu", str(qemu),
+            "--ovmf-code", "code.fd", "--ovmf-vars", str(tmp_path / "vars.fd"), *options,
+        ])  # fmt: skip
+        with pytest.raises(Exception) as error:
+            module.main()
+        return str(error.value), launches.read_text().splitlines(), out
+
+    return run
+
+
+def test_screenshot_capture_reports_qemu_death_by_signal(run_capture, capsys):
+    """Run 50917238032 said only "the serial socket closed" (#425)."""
+    message, launches, out = run_capture({"hostname brussels": "die"})
+
+    assert "SIGSEGV" in message
+    assert "display none" in message
+    assert "hostname brussels" in message, "names the last shell command"
+    assert launches == ["none"], "one attempt without --gl"
+    assert "fake qemu on none" in (out / "qemu-none.log").read_text()
+    stdout = capsys.readouterr().out
+    assert "fake qemu on none" in stdout and "serial of none" in stdout
+
+
+def test_screenshot_capture_says_when_qemu_is_still_running(run_capture):
+    message, launches, _ = run_capture({"hostname brussels": "hang-up"}, "--gl")
+
+    assert "still running" in message
+    assert launches == ["sdl,gl=on"], "a live QEMU is no reason for the fallback"
+
+
+def test_screenshot_capture_falls_back_to_gles_once(run_capture):
+    message, launches, out = run_capture({"hostname brussels": "die"}, "--gl")
+
+    assert launches == ["sdl,gl=on", "sdl,gl=es"]
+    assert message.count("SIGSEGV") == 2
+    for display in launches:
+        assert f"display {display}" in message
+        mode = display.replace(",", "-").replace("=", "-")
+        assert f"fake qemu on {display}" in (out / f"qemu-{mode}.log").read_text()
+        assert f"serial of {display}" in (out / f"serial-{mode}.log").read_text()
+        assert (out / f"shell-{mode}.log").stat().st_size
+        assert f"display {display}" in (out / "facts.txt").read_text()
+
+
+def test_screenshot_capture_does_not_retry_a_guest_error(run_capture, capsys):
+    message, launches, _ = run_capture({"hostname brussels": "fail"}, "--gl")
+
+    assert "exit 1 from: hostname brussels" in message
+    assert launches == ["sdl,gl=on"]
+    assert "NOT captured: failure" in capsys.readouterr().out
+
+
+def test_screenshot_capture_saves_facts_before_the_desktop(run_capture, capsys):
+    """The facts that need no graphics survive a desktop that never starts."""
+    message, _, out = run_capture({"command -v thunar": "fail", "graphical.target": "fail"}, "--gl")
+
+    assert "graphical.target" in message
+    facts = (out / "facts.txt").read_text()
+    for part in ("/usr/lib/os-release", "uname -r", "xfwl4 --version", "command -v xfce4-terminal"):
+        assert f"output of {part}" in facts or part in facts, part
+    assert "FAILED: exit 1" in facts, "a failed command is recorded, not fatal"
+    assert facts in capsys.readouterr().out
+
+
+def test_screenshot_workflow_keeps_a_qemu_backtrace():
+    workflow = (REPO / ".github" / "workflows" / "capture-screenshots.yml").read_text()
+    capture = workflow.split("- name: Capture screenshots\n", 1)[1].split("- name:", 1)[0]
+    assert re.search(r"^ +gdb\b|\bgdb -qq", workflow, re.MULTILINE), "gdb is installed"
+    assert "ulimit -c unlimited" in capture
+    core_dir = re.search(r"kernel\.core_pattern=(\S+)/core", workflow)[1]
+    assert core_dir.startswith("/") and "shots" not in core_dir, "core files are not uploaded"
+
+    report = workflow.split("- name: Report how QEMU ended\n", 1)[1].split("- name:", 1)[0]
+    assert "if: failure()" in report
+    for part in (core_dir, "thread apply all bt", "shots/qemu-backtrace.txt", "head -n 150",
+                 "sudo dmesg | tail -n 50", "free -m"):
+        assert part in report, part
+    order = [workflow.index(f"- name: {name}\n") for name in
+             ("Capture screenshots", "Report how QEMU ended", "Upload screenshots")]
+    assert order == sorted(order)
+    assert "facts.txt" in workflow.split("- name: Job summary\n", 1)[1].split("- name:", 1)[0]
 
 
 def test_screenshot_capture_detects_guest_render_node_failure():

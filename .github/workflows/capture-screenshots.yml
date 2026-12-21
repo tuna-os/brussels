@@ -53,7 +53,8 @@ jobs:
             podman buildah skopeo mtools xorriso squashfs-tools \
             qemu-system-x86 qemu-system-gui qemu-utils ovmf socat sshpass imagemagick \
             xvfb x11-utils libegl1 libgles2 libgl1 \
-            libegl-mesa0 libgl1-mesa-dri libgbm1 -qq
+            libegl-mesa0 libgl1-mesa-dri libgbm1 \
+            gdb -qq
 
       - name: Preflight host EGL
         run: |
@@ -117,12 +118,19 @@ jobs:
           sudo chmod a+r /var/tmp/xfce-linux-plain-install-xfce-linux-stable.qcow2
           sudo chown "$USER:$(id -gn)" /var/tmp/xfce-linux-plain-install-xfce-linux-stable.qcow2
 
+      - name: Keep core files outside the uploaded directory
+        run: |
+          sudo install -d -m 1777 /var/tmp/qemu-cores
+          # %E is the path of the program, with "!" for each "/".
+          sudo sysctl -w kernel.core_pattern=/var/tmp/qemu-cores/core.%p.%E
+
       - name: Capture screenshots
         env:
           GBM_ALWAYS_SOFTWARE: "1"
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
           set -o pipefail
+          ulimit -c unlimited
           mkdir shots
           cp /usr/share/OVMF/OVMF_VARS_4M.fd ovmf-vars.fd
           # Larger than the guest screen: SDL does not center its window again
@@ -135,6 +143,28 @@ jobs:
             --ovmf-vars ovmf-vars.fd \
             --gl 2>&1 | tee shots/capture.log
 
+      - name: Report how QEMU ended
+        if: failure()
+        run: |
+          # An out-of-memory kill leaves no core file, only a kernel message.
+          sudo dmesg | tail -n 50
+          free -m
+          mkdir -p shots
+          for core in /var/tmp/qemu-cores/core.*; do
+            [ -e "$core" ] || continue
+            program="${core#/var/tmp/qemu-cores/core.*.}"
+            program="${program//!//}"
+            {
+              echo "== $program"
+              gdb -batch -ex 'thread apply all bt' "$program" "$core" 2>&1 || true
+            } >> shots/qemu-backtrace.txt
+          done
+          if [ -f shots/qemu-backtrace.txt ]; then
+            head -n 150 shots/qemu-backtrace.txt
+          else
+            echo "No core file was written."
+          fi
+
       - name: Job summary
         if: always()
         run: |
@@ -142,16 +172,18 @@ jobs:
             echo '## Image under test'
             echo "payload_ref: \`$(tr -d '[:space:]' < xfce-linux/payload_ref)\`"
           } >> "$GITHUB_STEP_SUMMARY"
-          if [ -f shots/versions.txt ]; then
-            {
-              echo '## versions.txt'
-              echo '```'
-              cat shots/versions.txt
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "No shots/versions.txt was written." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          for name in facts.txt versions.txt; do
+            if [ -f "shots/$name" ]; then
+              {
+                echo "## $name"
+                echo '```'
+                cat "shots/$name"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "No shots/$name was written." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
 
       - name: Collect serial logs
         if: always()
