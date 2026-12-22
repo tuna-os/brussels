@@ -10,7 +10,8 @@ started.
 
 - **Base**: a single self-composed OCI layer (no `parent:`). The hand-picked
   OS services (systemd, kernel/initramfs, bootc, plymouth, NetworkManager...)
-  come from `elements/xfce-linux/deps.bst` via the `gnome-build-meta.bst` and
+  come from `elements/xfce-linux/deps.bst` and `os-services.bst` (tools,
+  firmware, network, printing, fonts) via the `gnome-build-meta.bst` and
   `freedesktop-sdk.bst` junctions. Login is greetd + regreet on weston's
   kiosk shell; no GNOME Shell, mutter or GDM.
 - **XFCE layer**: `elements/xfce-linux/` (xfconf, libxfce4*, xfwl4 compositor,

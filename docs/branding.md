@@ -21,8 +21,8 @@ files.
 | runtime check | `rootfs/usr/libexec/tunaos/verify-sibling-branding` | `elements/xfce-linux/branding.bst` |
 
 `elements/oci/layers/xfce-linux-stack.bst` lists the two brand elements
-after the gnomeos stack. Thus their files replace the GNOME OS files in the
-image layer.
+after `xfce-linux/deps.bst`. Thus their files replace the files of the same
+name from the junctions.
 
 To change the brand, edit `tunaos.toml` in tunaOS. Then move the pin and run
 `scripts/render-branding.sh`. `tests/pytest/test_branding_from_config.py`
@@ -37,7 +37,7 @@ on `TUNAOS_BRANDING_FAIL`.
 
 These parts do not come from the config yet:
 
-- The initramfs comes from the parent image, which is GNOME OS. Its
+- The initramfs comes from gnome-build-meta (`oci/initramfs/image.bst`). Its
   `initrd-release` names GNOME OS.
 - The splash is plymouth's `bgrt` theme with the XFCE logo
   (`elements/xfce-linux/plymouth-theme.bst`). The config selects the theme
