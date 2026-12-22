@@ -70,13 +70,13 @@ def test_variant_layer_build_follows_base_build():
     base = names.index("Build Final Target")
     assert names.index("Download and Merge CAS Chunks") < base
     assert names.index("Build variant layers") == base + 1
-    # The fill comes after both builds, so it can save what each one made.
-    assert base + 1 < names.index("Fill the element cache")
+    # The last push comes after both builds, so it can save what each one made.
+    assert base + 1 < names.index("Finish the element cache push")
     assert base + 1 < names.index("Check out the artifact and free the CAS")
     variant_build = steps[base + 1]
-    assert "timeout 60m" in variant_build["run"]
+    assert " 60m just bst" in variant_build["run"]
     assert "mkdir -p logs" in variant_build["run"]
-    assert "timeout 210m" in steps[base]["run"]
+    assert " 210m just bst" in steps[base]["run"]
     assert "mkdir -p logs" in steps[base]["run"]
 
 
