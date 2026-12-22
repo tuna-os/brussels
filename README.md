@@ -90,7 +90,8 @@ Images from before this change have no signature, and the command fails for
 them. See [`docs/signing.md`](docs/signing.md) for `:stable`, the variants,
 and the limits. `bootc` does not enforce this signature.
 
-**Live ISO signatures.** Only a manual dispatch of `build-iso.yml` on `main`
+**Live ISO signatures.** This ISO is a test artifact of CI, not a download.
+Brussels publishes no ISO file to download. Only a manual dispatch of `build-iso.yml` on `main`
 with `sign=true` signs the ISO. That run keeps two Actions artifacts. The
 artifact `xfce-linux-live-<date>-<sha>.iso` holds `xfce-linux-live.iso`. The
 artifact `signature-xfce-linux-live-<date>-<sha>.iso` holds
