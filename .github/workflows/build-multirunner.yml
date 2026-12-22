@@ -129,7 +129,7 @@ jobs:
   multirunner:
     needs: gate
     if: needs.gate.outputs.skip != 'true'
-    uses: tuna-os/bst-ci/.github/workflows/multirunner-build.yml@f0b39e1dc51041bb55aa155cd275d71ec5583534  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
+    uses: tuna-os/bst-ci/.github/workflows/multirunner-build.yml@e4927b24a31e0a91e24009fb334fadd2618c9dac  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
     permissions:
       contents: read
       packages: write
@@ -248,9 +248,12 @@ jobs:
     # and every other event stay hosted (tuna-os/ci decision 0004). This is
     # the long job here: five runs from 2026-12-17 to 2026-12-20 stopped
     # after about 305 minutes, while build_core took 25 to 34.
+    # Ubuntu 26.04 like the hosted job: the pool's default, 24.04, has podman
+    # 4.9, and the exported root then failed the ownership check on /etc/hosts,
+    # /etc/resolv.conf and /run (run 51039172911).
     runs-on: >-
       ${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on'
-      && format('runs-on={0}/runner=bst-amd64', github.run_id) || 'ubuntu-26.04' }}
+      && format('runs-on={0}/runner=bst-amd64/image=ubuntu26-full-x64', github.run_id) || 'ubuntu-26.04' }}
     timeout-minutes: 360
     # No environment and no key: this job runs mutable containers (bst2,
     # chunkah, the built image under `bootc container lint`) as root, so it
