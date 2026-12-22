@@ -76,6 +76,13 @@ def test_pin_matches_the_multirunner_workflow_pin():
     assert pins == {pin}
 
 
+def test_every_bst_ci_workflow_has_the_same_pin():
+    pin = re.search(r"^BST_CI_COMMIT=([0-9a-f]{40})$", SCRIPT, re.MULTILINE).group(1)
+    for workflow in sorted((REPO / ".github" / "workflows").glob("*.yml")):
+        for used in re.findall(r"uses: tuna-os/bst-ci/\S+@(\S+)", workflow.read_text()):
+            assert used == pin, workflow.name
+
+
 def test_local_cache_runs_the_same_bst_ci_commit():
     """`just bootstrap-cache` reads the archives build_final restores.
 
