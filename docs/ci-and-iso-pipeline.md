@@ -100,6 +100,18 @@ causes a full world rebuild. A change to `name:` in `project.conf` is one
 example. Expect chunk jobs to run for hours or reach their six-hour limit once.
 They recover after they refresh the GHCR caches.
 
+### Cache diagnosis (`cache-diagnosis.yml`)
+
+This workflow runs only when you dispatch it, and it builds nothing. The
+`compare-run` job compares the plan of an earlier run (`run_id`) with the
+final logs of that run. It shows if the pulls failed for the elements that
+`build_final` built. Dispatch it soon: the final logs expire after 7 days. The
+`query-caches` job runs the remote cache query of the bst-ci planning job on
+the full graph. It measures the time, and it counts the artifacts that a cache
+lists but cannot deliver. The nightly does not run this query while
+`plan_from_remotes` is off, so a nightly log does not show these numbers. The
+artifact names of the run contain the results.
+
 ### Live ISO (`iso.justfile` + `xfce-linux/`)
 
 `just iso-sd-boot xfce-linux` (see `iso.justfile`, imported from `Justfile`):
