@@ -116,3 +116,17 @@ def test_thunar_css_edit_keeps_comments_balanced(tmp_path):
     assert out.count("/*") == out.count("*/")
     assert "thunar-throbber" not in out and "status_badge_c95" not in out
     assert ".thunar notebook" in out
+
+
+def test_theme_needs_no_compiler():
+    """The theme only copies and edits files, so it must not pull in a toolchain.
+
+    Run 50918509114 compiled the freedesktop-sdk bootstrap from source for this
+    layer and timed out before the theme audits (#330).
+    """
+    theme = yaml.safe_load((REPO / "elements/retro/theme.bst").read_text())
+    assert theme["build-depends"] == [
+        "freedesktop-sdk.bst:public-stacks/runtime-gnu.bst",
+        "freedesktop-sdk.bst:components/grep.bst",
+        "freedesktop-sdk.bst:components/sed.bst",
+    ]

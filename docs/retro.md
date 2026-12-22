@@ -46,7 +46,9 @@ These items remain open:
 - No build of `main` that contains the cleanup has passed. Nightly runs
   50514440101 and 50529947735 timed out in `build_final` before reaching the
   theme audits. Run 50671449036 (2026-12-20, on `main` at the #435 checkpoint
-  commit) also failed in `build_final`. The package stays private and
+  commit) also failed in `build_final`. Run 50918509114 (2026-12-21) timed out
+  in the retro layer step while building freedesktop-sdk bootstrap elements
+  from source, before the theme audits. The package stays private and
   non-promoted until a full build with the cleanup passes, someone reviews the
   new pictures, and the owner deletes the old `brussels-winblues` package.
 
