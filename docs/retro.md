@@ -127,7 +127,10 @@ These items do not work, or nobody has tested them yet:
 - **Not tested on hardware.** We examined the variant in a virtual machine
   only.
 - **Window frame.** Part of the frame was missing on some windows. Refer to
-  [issue 329](https://github.com/tuna-os/brussels/issues/329).
+  [issue 329](https://github.com/tuna-os/brussels/issues/329). The report was
+  for xfwl4 0.1.0. Nobody has confirmed it on xfwl4 4.21.1. To check it, run
+  `capture-screenshots.yml` with `image=brussels-retro`. The run puts its
+  pictures on the `ci-screenshots` branch.
 - **Free space.** Thunar shows 0 bytes of free space for `/usr`, because the
   root file system is a read-only composefs image.
 

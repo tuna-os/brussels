@@ -1,21 +1,33 @@
 name: Capture Screenshots
 
-# Manual, read-only check of a brussels image (#425): installs it the way
+# Manual check of a brussels image (#425): installs the image that the `image`
+# input names (brussels or brussels-retro, tag :latest) the way
 # test-plain-install.yml does (debug ISO, then `just plain-test-qemu`), boots
 # the installed qcow2 disk, takes the screenshots of
 # scripts/capture-screenshots.py (Thunar frame, xfce4-terminal, os-release,
-# component versions) and uploads them as an artifact. Nothing is published
-# and no write permission is used.
+# component versions) and uploads them as an artifact. The `capture` job is
+# read-only. The `publish-pictures` job is the only one with a write
+# permission: it runs no repository code, and it commits the Thunar, terminal
+# and hero pictures, facts.txt and versions.txt to the public ci-screenshots
+# branch, under capture/<run id>/<image>/.
 
 on:
   workflow_dispatch:
+    inputs:
+      image:
+        description: Image to install and photograph (tag :latest)
+        type: choice
+        options:
+          - brussels
+          - brussels-retro
+        default: brussels
 
 permissions:
   contents: read
   packages: read
 
 concurrency:
-  group: capture-screenshots-${{ github.ref }}
+  group: capture-screenshots-${{ github.ref }}-${{ inputs.image }}
   cancel-in-progress: true
 
 jobs:
@@ -82,6 +94,18 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
+
+      - name: Select the image to install
+        # Changes the runner checkout only. iso-sd-boot reads this file, and
+        # embed-oci-payload.sh points the installer at the same image.
+        env:
+          IMAGE: ${{ inputs.image }}
+        run: |
+          case "$IMAGE" in
+            brussels|brussels-retro) ;;
+            *) echo "::error::unknown image: $IMAGE"; exit 1 ;;
+          esac
+          echo "ghcr.io/tuna-os/${IMAGE}:latest" > xfce-linux/payload_ref
 
       - name: Build debug ISO
         env:
@@ -211,6 +235,10 @@ jobs:
       - name: Require file manager and terminal screenshots
         # The script skips a program that cannot start (missing libvte, ...).
         run: |
+          for f in shots/facts.txt shots/versions.txt; do
+            echo "== $f"
+            if [ -f "$f" ]; then cat "$f"; else echo "not written"; fi
+          done
           missing=0
           for f in shots/file-manager.png shots/terminal.png; do
             if [ ! -s "$f" ]; then
@@ -219,3 +247,55 @@ jobs:
             fi
           done
           exit "$missing"
+
+  publish-pictures:
+    name: Publish pictures
+    needs: capture
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    # The only job that can write. No checkout and no repository code here.
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download screenshots
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: brussels-screenshots
+          path: shots
+
+      - name: Commit the pictures to ci-screenshots
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          IMAGE: ${{ inputs.image }}
+        run: |
+          set -euo pipefail
+          if [ ! -s shots/file-manager.png ]; then
+            echo "::error::file-manager.png is not in the artifact"
+            exit 1
+          fi
+          echo "## Pictures of ${IMAGE}" >> "$GITHUB_STEP_SUMMARY"
+          for name in file-manager.png terminal.png hero.png facts.txt versions.txt; do
+            [ -f "shots/$name" ] || continue
+            path="capture/${RUN_ID}/${IMAGE}/${name}"
+            # A second attempt of the same run replaces its files. gh prints
+            # the error body on stdout, so drop the output of a failed call.
+            if ! sha=$(gh api "/repos/${REPO}/contents/${path}?ref=ci-screenshots" --jq .sha 2>/dev/null); then
+              sha=""
+            fi
+            base64 -w0 "shots/$name" > content.b64
+            jq -n \
+              --arg message "Capture of ${IMAGE}: ${name} (run ${RUN_ID})" \
+              --rawfile content content.b64 \
+              --arg sha "$sha" \
+              '{message: $message, content: $content, branch: "ci-screenshots"}
+                + (if $sha == "" then {} else {sha: $sha} end)' > body.json
+            gh api --method PUT "/repos/${REPO}/contents/${path}" --input - < body.json > /dev/null
+            url="https://raw.githubusercontent.com/${REPO}/ci-screenshots/${path}"
+            case "$name" in
+              *.png) printf '![%s](%s)\n\n' "$name" "$url" ;;
+              *) printf '[%s](%s)\n\n' "$name" "$url" ;;
+            esac >> "$GITHUB_STEP_SUMMARY"
+          done
