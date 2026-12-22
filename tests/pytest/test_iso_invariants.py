@@ -119,6 +119,20 @@ def test_justfile_directory_paths_resolve():
     assert not missing, f"Justfile paths that do not exist: {missing}"
 
 
+def test_no_tracked_elf_binaries():
+    """The publish job once ran a prebuilt binary from git as root (#307)."""
+    tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=REPO)
+    binaries = []
+    for entry in filter(None, tracked.split(b"\0")):
+        path = REPO / os.fsdecode(entry)
+        if path.is_symlink() or not path.is_file():
+            continue
+        with path.open("rb") as stream:
+            if stream.read(4) == b"\x7fELF":
+                binaries.append(os.fsdecode(entry))
+    assert not binaries, f"tracked ELF binaries: {binaries}"
+
+
 def test_dashboard_defaults_target_this_project():
     src = (REPO / "tools" / "bst-dashboard.py").read_text()
     assert "oci/aurora.bst" not in src
@@ -279,7 +293,30 @@ def test_session_smoke_marker_and_gate():
     for proc in ("xfwl4", "xfce4-session", "xfce4-panel", "xfdesktop"):
         assert proc in CONFIGURE_LIVE
     workflow = (REPO / ".github" / "workflows" / "build-iso.yml").read_text()
-    assert 'grep -q "XFCE_LINUX_SESSION_READY" /tmp/serial.log ||' in workflow
+    assert "scripts/live-boot-check.sh" in workflow
+    check = (REPO / "scripts" / "live-boot-check.sh").read_text()
+    assert 'grep -aq "XFCE_LINUX_SESSION_READY" "$SERIAL" || fail' in check
+
+
+def test_iso_boot_check_gives_xfwl4_a_render_node():
+    """xfwl4 refuses a GPU without a render node, so a VM without virgl always
+    ends at the GDM greeter, however good the ISO is (#350)."""
+    workflow = (REPO / ".github" / "workflows" / "build-iso.yml").read_text()
+    check = (REPO / "scripts" / "live-boot-check.sh").read_text()
+    assert "xvfb-run -a -s '-screen 0 3840x2160x24'" in workflow
+    assert "qemu-system-gui" in workflow
+    assert "-vga none -device virtio-vga-gl" in check
+    assert "-display sdl,gl=on" in check
+    assert "LIBGL_ALWAYS_SOFTWARE=1" in check
+
+
+def test_live_markers_do_not_open_the_serial_port():
+    """serial-getty@ttyS0 hangs up /dev/ttyS0 when it starts. A marker unit
+    that holds that tty loses its output, also the FAILED diagnostics (#350)."""
+    assert "TTYPath=" not in CONFIGURE_LIVE
+    for unit in ("live-ready.service", "session-ready.service"):
+        body = CONFIGURE_LIVE.split(f"/usr/lib/systemd/system/{unit} <<", 1)[1].split("[Install]", 1)[0]
+        assert "StandardOutput=journal+console" in body, unit
 
 
 def test_screenshot_capture_enables_virgl():

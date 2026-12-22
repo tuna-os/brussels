@@ -10,7 +10,6 @@ Validates that:
 - xfwl4 installs the upstream session desktop file
 """
 
-import os
 from pathlib import Path
 from urllib.parse import urlparse
 import yaml

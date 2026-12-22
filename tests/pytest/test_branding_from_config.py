@@ -94,5 +94,6 @@ def test_the_iso_reads_the_generated_names():
 
 
 def test_the_iso_boot_gate_requires_the_branding_verdict():
-    workflow = (REPO / ".github/workflows/build-iso.yml").read_text()
-    assert "TUNAOS_BRANDING_OK" in workflow
+    # The gate is in scripts/live-boot-check.sh, which build-iso.yml runs.
+    assert "scripts/live-boot-check.sh" in (REPO / ".github/workflows/build-iso.yml").read_text()
+    assert "TUNAOS_BRANDING_OK" in (REPO / "scripts/live-boot-check.sh").read_text()
