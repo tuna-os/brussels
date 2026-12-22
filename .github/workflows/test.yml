@@ -285,6 +285,24 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      - name: Check image digest pins
+        # The check that all tuna-os repositories share (tuna-os/.github).
+        # tests/pytest/test_image_pins.py also covers scripts/, tools/ and
+        # .github/actions/, which this one reads only by --extra.
+        env:
+          CHECKER_SHA: eb90d4044b390dd749165d77d8695fdf2b713520
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            --output "$RUNNER_TEMP/check-image-digest-pins.py" \
+            "https://raw.githubusercontent.com/tuna-os/.github/${CHECKER_SHA}/scripts/check-image-digest-pins.py"
+          python3 "$RUNNER_TEMP/check-image-digest-pins.py" \
+            --extra iso.justfile \
+            --extra variants/retro/Containerfile \
+            --extra xfce-linux/Containerfile \
+            --extra xfce-linux/payload_ref \
+            --extra xfce-linux/src/etc/bootc-installer/images.json \
+            --extra xfce-linux/src/etc/bootc-installer/recipe.json
+
       - name: Install BATS
         run: |
           sudo apt-get update -qq
