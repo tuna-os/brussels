@@ -2,7 +2,8 @@ name: Rollback :stable
 
 # One-button rollback when a promoted stable is bad (dakota pattern,
 # simplified — it checks no cosign signature). Dispatch-only and
-# dry_run by default: humans opt in to moving tags.
+# dry_run by default: humans opt in to moving tags. Only a run on the default
+# branch moves them (#453); on any other branch the run only verifies.
 #
 #   1. Verify ghcr.io/tuna-os/brussels:<target_sha> exists.
 #   2. skopeo copy --preserve-digests it onto :stable (+ dated rollback tag).
@@ -63,7 +64,7 @@ jobs:
           INPUTS_TARGET_SHA: ${{ inputs.target_sha }}
 
       - name: Roll back image tags
-        if: ${{ !inputs.dry_run }}
+        if: ${{ !inputs.dry_run && github.event.repository.default_branch == github.ref_name }}
         run: |
           DATE_TAG=$(date -u +%Y%m%d-%H%M)
           # Retag the primary name and the transition alias together, so a
@@ -79,7 +80,7 @@ jobs:
           INPUTS_TARGET_SHA: ${{ inputs.target_sha }}
 
       - name: Move stable branch
-        if: ${{ !inputs.dry_run }}
+        if: ${{ !inputs.dry_run && github.event.repository.default_branch == github.ref_name }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -91,7 +92,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "## Rollback ${{ inputs.dry_run && '(DRY RUN)' || '' }}"
+            echo "## Rollback ${{ inputs.dry_run && '(DRY RUN)' || github.event.repository.default_branch != github.ref_name && '(NOTHING MOVED: not on the default branch)' || '' }}"
             echo "- target: \`${INPUTS_TARGET_SHA}\`"
             echo "- reason: ${INPUTS_REASON}"
             echo "- actor: ${GITHUB_ACTOR}"

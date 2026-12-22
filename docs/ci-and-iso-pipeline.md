@@ -313,9 +313,10 @@ weekly schedules and on manual dispatch.
 ## Rollback
 
 `rollback-stable.yml` runs only through manual dispatch and defaults `dry_run`
-to true. It reverses a promotion. First, it verifies that the target `:<sha>`
-image exists. Then, `skopeo copy --preserve-digests` sets `:stable` and a dated
-`stable-rollback-*` tag.
+to true. Only a run on the default branch moves the tags and the branch; a run
+on another branch only verifies the target. It reverses a promotion. First, it
+verifies that the target `:<sha>` image exists. Then, `skopeo copy
+--preserve-digests` sets `:stable` and a dated `stable-rollback-*` tag.
 
 The workflow force-pushes the stable branch to the same commit so the branch and
 tag cannot differ. It shares the concurrency group of the promotion workflow,
