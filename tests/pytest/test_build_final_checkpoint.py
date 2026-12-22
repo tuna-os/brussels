@@ -244,5 +244,7 @@ def test_summary_reads_buildstream_ci_log_format(tmp_path):
     assert out.index("00:09:00 a.bst") < out.index("00:01:00 b.bst")
 
 
-def test_retro_docs_do_not_claim_a_passing_build():
-    assert "The CI build of `brussels-retro` has passed" not in (REPO / "docs/retro.md").read_text()
+def test_retro_docs_record_the_passing_build():
+    docs = (REPO / "docs/retro.md").read_text()
+    assert "There is no public image yet" not in docs
+    assert "actions/runs/51022327225" in docs
