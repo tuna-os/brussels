@@ -219,7 +219,8 @@ file in tuna-os/tunaos shows the format.
   publishes `:latest`, `:nightly`, `:nightly-YYYYMMDD`, `:<sha>`. The chained
   ISO build then makes the ISO, but it does not sign or upload it.
 - **stable** is a release bookmark branch. A weekly schedule or manual dispatch
-  starts `promote-stable.yml`; set `force=true` for an override. The workflow
+  starts `promote-stable.yml`; set `force=true` for an override. A dispatch on
+  a branch other than the default branch skips the promotion. The workflow
   verifies the newest nightly build and ISO. It force-pushes that commit to
   `stable` and starts the stable build. The build creates the `:stable` and
   `:stable-YYYYMMDD` tags. The stable ISO embeds the `:stable` payload. The
