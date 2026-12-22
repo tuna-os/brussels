@@ -31,9 +31,10 @@ elements/**  ──►  Build Brussels (Multi-Runner)  ──►  ghcr.io/tuna-o
 
 ### Multi-runner build (`build-multirunner.yml`)
 
-A dispatch with `runner=runs-on` runs `build_final` on the AWS pool `bst-amd64`
+With the repository variable `BST_RUNNER=runs-on`, or a dispatch with
+`runner=runs-on`, `build_final` runs on the AWS pool `bst-amd64`
 of [tuna-os/ci](https://github.com/tuna-os/ci/blob/main/docs/runs-on-aws.md).
-The other jobs, the schedule and every other event stay on GitHub's runners.
+The other jobs stay on GitHub's runners. To go back, delete the variable.
 
 The plan, core, and parallel dependency chunks (steps 1-3) use the shared
 [tuna-os/bst-ci](https://github.com/tuna-os/bst-ci) reusable workflow. Each
