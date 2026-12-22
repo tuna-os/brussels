@@ -279,6 +279,11 @@ luks-qemu-serial-installed := "/tmp/xfce-linux-qemu-installed-serial.log"
 # SSH port for QEMU SLIRP forwarding
 luks-qemu-ssh-port := "2222"
 
+# The display of the installed VM. xfwl4 needs a GPU with a render node (#350),
+# so a run that must see the session passes the virgl GPU of
+# scripts/live-boot-check.sh here and runs in Xvfb.
+installed-qemu-display := env("INSTALLED_QEMU_DISPLAY", "-display none")
+
 # Full end-to-end test: build the ISO then run the LUKS install + boot test.
 # Usage: just debug=1 e2e xfce-linux
 e2e target:
@@ -449,11 +454,11 @@ luks-boot-qemu-installed target:
         -drive "if=pflash,format=raw,file=${OVMF_VARS}" \
         -drive "if=none,id=disk,file={{luks-qemu-disk}},format=qcow2" \
         -device virtio-blk-pci,drive=disk \
-        -netdev user,id=net0 \
+        -netdev user,id=net0,hostfwd=tcp:127.0.0.1:{{luks-qemu-ssh-port}}-:22 \
         -device virtio-net-pci,netdev=net0 \
         -monitor "unix:{{luks-qemu-monitor-installed}},server,nowait" \
         -serial "file:{{luks-qemu-serial-installed}}" \
-        -display none \
+        {{installed-qemu-display}} \
         -daemonize
     echo "Installed QEMU started (monitor: {{luks-qemu-monitor-installed}})"
 
@@ -514,6 +519,13 @@ plain-test-qemu target installer_channel="stable":
     just plain-qemu-monitor-installed="{{plain-qemu-monitor-installed}}" \
          plain-qemu-serial-installed="{{plain-qemu-serial-installed}}" \
          plain-wait-boot {{target}}
+    just luks-qemu-ssh-port={{luks-qemu-ssh-port}} plain-login-qemu {{target}}
+    ./scripts/installed-session-qemu.sh "{{luks-qemu-ssh-port}}"
+
+# Log in to the installed system with the account the installer created. The
+# image ships no account, so without this login an install is unusable.
+plain-login-qemu target:
+    ./scripts/installed-login-qemu.sh "{{luks-qemu-ssh-port}}"
 
 # Run fisherman plain (no-encryption) install via SSH into the live QEMU VM.
 plain-install-qemu target:
@@ -556,10 +568,6 @@ plain-wait-boot target:
                 echo "ERROR: the installed system does not show the brand tunaos.toml gives it"
                 exit 1
             fi
-            # TODO(brussels#160): drive scripts/greetd-login-check.py here (scp it
-            # into the installed VM, run it with sudo, require GREETD_LOGIN_OK).
-            # The plain recipe creates no user and sets no credentials, so there
-            # is no user/password to pass yet; add them to the recipe first.
             sudo python3 "{{target}}/src/luks-unlock.py" wait-live \
                 "{{plain-qemu-monitor-installed}}" "/tmp/plain-screenshot-final.ppm" || true
             bash "{{target}}/src/show-screenshot.sh" /tmp/plain-screenshot-final.ppm "Installed boot (plain)" || true

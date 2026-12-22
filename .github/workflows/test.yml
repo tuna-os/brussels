@@ -125,7 +125,7 @@ jobs:
               *) graph=true ;;
             esac
             case "$f" in xfce-linux/*|Justfile|iso.justfile|just/*|scripts/lib-install-qemu.sh) e2e_shared=true ;; esac
-            case "$f" in scripts/plain-install-qemu.sh|.github/workflows/test-plain-install.yml) plain=true ;; esac
+            case "$f" in scripts/plain-install-qemu.sh|scripts/installed-login-qemu.sh|scripts/installed-session-qemu.sh|scripts/greetd-login-check.py|.github/workflows/test-plain-install.yml) plain=true ;; esac
             case "$f" in scripts/luks-install-qemu.sh|.github/workflows/test-luks-install.yml) luks=true ;; esac
           done < "$CHANGED"
 

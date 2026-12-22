@@ -595,7 +595,8 @@ jobs:
           sudo ln -sf "$(command -v just)" /usr/local/bin/just
           rm -f xfce-linux/payload_ref
           sudo mkdir -p /var/iso-build
-          sudo just installer_channel=stable output_dir=/var/iso-build iso-sd-boot xfce-linux
+          # debug=1 lets boot_test install over SSH. The ISO is not published.
+          sudo just debug=1 installer_channel=stable output_dir=/var/iso-build iso-sd-boot xfce-linux
           sudo chown -R "$(id -u):$(id -g)" /var/iso-build
 
       - name: Upload the live ISO for boot_test
@@ -667,11 +668,11 @@ jobs:
   # Boots the ISO of a boot_test dispatch. A job of its own on a hosted
   # runner, because the AWS pool of build_final has no /dev/kvm.
   boot_test:
-    name: Boot the live ISO
+    name: Boot the live ISO, install and log in
     needs: build_final
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.boot_test }}
     runs-on: ubuntu-26.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     permissions:
       contents: read
     steps:
@@ -679,6 +680,11 @@ jobs:
         uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+
+      - name: Setup Just
+        uses: extractions/setup-just@v4.0.0
+        with:
+          just-version: '1.59.0'
 
       - name: Download the live ISO
         uses: actions/download-artifact@v8.0.2
@@ -701,6 +707,21 @@ jobs:
           xvfb-run -a -s '-screen 0 3840x2160x24' \
             scripts/live-boot-check.sh output/xfce-linux-live.iso
 
+      # Install this tree's image from the ISO, log in through greetd with the
+      # account that the recipe creates, and require the XFCE session.
+      - name: Install from the ISO and log in through greetd
+        timeout-minutes: 45
+        env:
+          REQUIRE_SESSION: '1'
+          INSTALLED_QEMU_DISPLAY: -vga none -device virtio-vga-gl -display sdl,gl=on
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GBM_ALWAYS_SOFTWARE: '1'
+        run: |
+          sudo apt-get install -y -qq qemu-utils socat sshpass jq
+          xvfb-run -a -s '-screen 0 3840x2160x24' \
+            just output_dir=output plain-test-qemu xfce-linux stable
+          sudo chmod a+r /tmp/xfce-linux-qemu-plain-*.log
+
       - name: Upload boot test screenshot and logs
         if: always()
         uses: actions/upload-artifact@v7.0.2
@@ -710,6 +731,8 @@ jobs:
             screenshot.png
             serial.log
             qemu.log
+            installed-session.png
+            /tmp/xfce-linux-qemu-plain-*.log
           if-no-files-found: warn
           retention-days: 7
 

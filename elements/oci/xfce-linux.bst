@@ -48,13 +48,6 @@ config:
       systemd-sysusers --root /layer
 
     - |
-      # Remove the root password for live-style access. The image ships no
-      # other account: the installer creates the first user (brussels#342).
-      if [ -f /layer/etc/shadow ]; then
-        sed -i "s|^root:[^:]*:|root::|" /layer/etc/shadow
-      fi
-
-    - |
       # Brussels composes its own single layer (no gnomeos parent image),
       # so the layer carries no GNOME session. It must carry the XFCE one.
       test -f /layer/usr/share/wayland-sessions/xfwl4.desktop

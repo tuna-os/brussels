@@ -5,6 +5,7 @@ Run as root inside the guest. Exit 0 once greetd reports success for
 start_session; the session is then expected to appear as an xfwl4 process.
 Usage: greetd-login-check.py <user> <password> <session command...>
 """
+import glob
 import json
 import os
 import socket
@@ -32,7 +33,9 @@ def send(sock, msg):
 def main():
     user, password, *cmd = sys.argv[1:]
     sock = socket.socket(socket.AF_UNIX)
-    sock.connect(os.environ.get("GREETD_SOCK", "/run/greetd.sock"))
+    # greetd puts its PID in the name of the socket.
+    path = os.environ.get("GREETD_SOCK") or max(glob.glob("/run/greetd*.sock"), key=os.path.getmtime)
+    sock.connect(path)
     resp = send(sock, {"type": "create_session", "username": user})
     while resp["type"] == "auth_message":
         if resp["auth_message_type"] in ("secret", "visible"):
@@ -42,7 +45,7 @@ def main():
     if resp["type"] != "success":
         print("greetd login failed:", resp, file=sys.stderr)
         return 1
-    resp = send(sock, {"type": "start_session", "cmd": cmd, "env": []})
+    resp = send(sock, {"type": "start_session", "cmd": cmd, "env": ["XDG_SESSION_TYPE=wayland"]})
     if resp["type"] != "success":
         print("greetd start_session failed:", resp, file=sys.stderr)
         return 1

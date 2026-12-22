@@ -37,9 +37,8 @@ public:
       # No authorized_keys and no PermitRootLogin override are baked in here.
       # A key committed to this element is a key in every published image, so
       # whoever holds the private half can log in as root on every machine
-      # that installs xfce-linux; an image cannot rotate or revoke it, and
-      # `PermitRootLogin yes` additionally re-enabled root password
-      # authentication on top of the empty root password this image ships.
+      # that installs xfce-linux; an image cannot rotate or revoke it.
+      # `PermitRootLogin yes` would let root log in with a password.
       #
       # sshd stays enabled, and OpenSSH's default PermitRootLogin
       # (prohibit-password) still accepts a root login by key. To reach a VM
@@ -47,7 +46,7 @@ public:
       # example:
       #
       #   just vm-ip xfce-linux
-      #   ssh-copy-id root@<ip>          # once, from the console session
+      #   ssh-copy-id <user>@<ip>        # the account the installer created
       #
       # or drop a key into /root/.ssh/authorized_keys from the live session
       # before first boot.

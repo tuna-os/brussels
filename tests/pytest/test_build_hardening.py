@@ -12,7 +12,7 @@ def test_multirunner_just_setup_is_pinned():
         if block.startswith("name: Setup Just\n")
     ]
 
-    assert len(steps) == 2
+    assert len(steps) == 3
     for step in steps:
         assert "uses: extractions/setup-just@v4.0.0" in step
         assert re.search(r"(?m)^\s+just-version:\s*['\"]?1\.59\.0['\"]?\s*$", step)
