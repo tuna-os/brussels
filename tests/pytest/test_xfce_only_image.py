@@ -78,7 +78,7 @@ def test_the_default_session_is_xfwl4_and_nobody_logs_in_automatically():
 def test_the_image_creates_no_user_account():
     for path in (REPO / "files").rglob("*.conf"):
         if "sysusers.d" in str(path):
-            users = [l for l in path.read_text().splitlines() if re.match(r"\s*u\s", l)]
+            users = [line for line in path.read_text().splitlines() if re.match(r"\s*u\s", line)]
             assert not users, f"{path.relative_to(REPO)} creates a user: {users}"
     assert not list((REPO / "files").rglob("xfce-home.conf"))
     text = script() + stack_commands()

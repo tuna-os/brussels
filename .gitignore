@@ -87,3 +87,6 @@ files/fakecap/fakecap-restore.??????
 
 # Variant layer checkouts (just export-variant)
 .build-out-*/
+
+# pytest-cov data
+.coverage
