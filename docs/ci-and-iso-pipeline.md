@@ -60,12 +60,13 @@ splits it:
 
 1. **plan** — The `scripts/ci-build-matrix.py` script from bst-ci plans the
    build. The job checks out the script from bst-ci at run time. This
-   repository no longer contains a copy. With `plan_from_remotes`, the job
-   first runs `bst artifact show --deps all` with `buildstream-ci.conf`, and
-   plans only the elements that no remote cache has. With
-   `plan_strategy: single_owner`, core gets the elements that two or more
-   chunks need. Each other element goes to the one chunk that needs it. When
-   few elements are left, core can take all of them and no chunk runs. Each
+   repository no longer contains a copy. The job plans all elements, because
+   `plan_from_remotes` and `element_cache` are off. Core and the chunks still
+   pull what the public caches serve. Change these two inputs together. Turn
+   them on again when the junction pins match a current Dakota build and a
+   nightly build is green (see the 2026-12-17 row in the troubleshooting log).
+   With `plan_strategy: single_owner`, core gets the elements that two or more
+   chunks need. Each other element goes to the one chunk that needs it. Each
    chunk has a composite cache key.
 2. **build_core** — builds the bootstrap set, pushes the CAS as
    `ghcr.io/…/cache-xfce-linux-core:latest` (zstd tarball via oras).
@@ -74,8 +75,11 @@ splits it:
    `delta_chunk_archives`, the pushed archive does not contain the objects
    that the chunk restored from core. Restore core before a chunk. The job
    skips a chunk when GHCR already has its exact cache key.
-4. **build_final** — merges all chunk CAS tarballs, builds the final target,
-   `just export` (squash + OCI labels + chunkify), `just lint`
+4. **build_final** — merges the core and chunk CAS tarballs, builds the final
+   target (210-minute limit), then builds the variant layers (60-minute
+   limit). The variants use the cache of the base build. The job does not save
+   its own builds while `element_cache` is off. It then runs
+   `just export` (squash + OCI labels + chunkify) and `just lint`
    (`bootc container lint`). It stages the unsigned image by digest (main
    only).
    **secure_boot_sign** adds the Secure Boot layer. **publish** checks it.
@@ -207,6 +211,7 @@ build miss the cache.
 | 2026-12-04 | The build dashboard and the debug-ISO SSH forwards answer on every network interface (#291) | The dashboard bound `0.0.0.0` and accepted cross-site POSTs. `hostfwd=tcp::PORT-:22` has an empty address, and a debug ISO has published passwords. | The dashboard listens on `127.0.0.1` unless `--bind` or `BST_DASHBOARD_BIND` says otherwise, refuses a POST whose `Origin` matches neither `Host` nor `X-Forwarded-Host`, and compares log paths by whole components. Both QEMU forwards bind `127.0.0.1`. Invariant: `test_qemu_ssh_forwards_bind_loopback` |
 | 2026-12-12 | LUKS E2E fails in `finalize` with `mount point is busy`, and fork or bot PR runs add HTTP 403 errors (#283) | `xfce-linux/Containerfile` pinned a 2026-11-25 `INSTALLER_OCI_DIGEST` whose fisherman predated `fisherman#530`, and `test-luks-install.yml` and `test-plain-install.yml` failed on HTTP 403 when writing screenshots or PR comments with a read-only token | Update `INSTALLER_OCI_DIGEST` to `sha256:c32daec7ff4514cc41549e5a3882a9ada9c7504a3696de6ddd14c8abc86ec737` (includes `fisherman#530`), and skip HTTP 403 errors in the screenshot upload and PR comment steps. Invariants: `test_installer_bundle_includes_fisherman_var_tmp_fix`, `test_e2e_workflows_tolerate_readonly_token` |
 | 2026-12-04 | E2E install gates stayed green while the shipped installer config was never run (#299) | The gates wrote their own recipe (`composeFsBackend: true`) while the ISO ships `composeFsBackend: false`, and `fisherman-install.sh` wrote the hostname and a `rechunker-group-fix` override into the installed `/etc` | `lib_build_recipe` builds the recipe from the ISO's `recipe.json` and `images.json` (only disk, hostname and encryption are test-set); fisherman runs directly and its exit status decides. If the gate goes red, fix `recipe.json`/`images.json`, not the harness. Invariant: `test_install_gates_use_the_shipped_installer_config` |
+| 2026-12-17 | The nightly build skips core and all chunks, then `build_final` compiles junction elements from the freedesktop-sdk bootstrap and stops at a time limit (run 50918509114: the 60-minute limit of `Build variant layers`). Commit `c231815` was green on 2026-12-16 and red on 2026-12-17 (#315) | `plan_from_remotes` left out each element that a public cache reported as available. GHCR had all the other planned elements, so no core or chunk job ran and `build_final` did not restore their archives. `Fill the element cache` pushes only planned keys, so the work was lost and each night started cold. The same commit was green one day before, so an outside change is likely. Eviction from the public cache is the suspected cause, not a proven one. #441 put the variant build before the base build, so the variant reached its limit first | Set `plan_from_remotes` and `element_cache` to `false` together: core and the chunks save partial work to their `:latest` archives, and later runs continue from it. Build the variants after the base. The first runs can still stop at a time limit while the archives fill. Invariants: `test_every_element_is_planned_and_no_stage_is_left_out`, `test_remote_plan_and_element_cache_change_together`, `test_stage_archives_are_restored_without_element_keys`, `test_estimate_describes_the_nightly_plan`, `test_variant_layer_build_follows_base_build` |
 
 Add rows to this table as you change CI. See the organization `ci-fix-loop`
 skill. The
@@ -257,6 +262,10 @@ not a required check, and it runs only when a PR changes a `.bst` element.
 `estimate-build.yml` builds nothing. When a PR changes `elements/`, `patches/`,
 `include/`, `files/` or `project.conf`, it comments with the elements that no
 cache has and the estimated time to build them.
+It keeps `plan_from_remotes` on while the nightly build has it off. Thus the
+"Current" row of its report shows the plan that the nightly build returns to,
+not the plan of today. The number of elements to build does not depend on this
+input.
 
 Post-merge: salvage-enabled nightly world build → ISO boot gate
 (ready-marker + screenshot artifact) → weekly LUKS install e2e

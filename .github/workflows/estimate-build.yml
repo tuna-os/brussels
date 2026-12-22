@@ -45,6 +45,14 @@ jobs:
         gnome-build-meta.bst:sdk/glycin.bst
         freedesktop-sdk.bst:components/gdb.bst
         gnome-build-meta.bst:core-deps/libvirt.bst
+      # Different from build-multirunner.yml on purpose (#315). The nightly
+      # plans every element for now, until the junction pins match a current
+      # Dakota build; this report keeps the plan that the nightly returns to.
+      # The input changes only the "Current" row of the report: how the work
+      # is split over core and the chunks. The number of elements to build and
+      # the alignment check leave out what a remote cache has with either
+      # value. tests/pytest/test_build_final_checkpoint.py compares the two
+      # workflows; delete this comment when the nightly plans from remotes.
       plan_from_remotes: true
       history_workflow: build-multirunner.yml
       overhead_minutes: '280'
