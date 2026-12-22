@@ -7,7 +7,7 @@ sources:
 - kind: git_repo
   url: gnome:gnome-build-meta.git
   track: gnome-51
-  ref: 51.1-36-g8a89846df11e86cee57c728a86a247e61d604b84
+  ref: 51.2-2-g8e34f984977d9dc8843b407649ea6dcc8b881c3c
 - kind: patch_queue
   path: patches/gnome-build-meta
 
@@ -15,6 +15,9 @@ config:
   options:
     arch: '%{arch}'
     x86_64_v3: false
+    # Must match Dakota, or the cache keys differ. The default is
+    # remote-execution, and follow-dakota.yml does not copy options.
+    recc: passthrough
     (?):
     - arch == 'x86_64' and x86_64_v3:
         x86_64_v3: true

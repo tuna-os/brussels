@@ -31,6 +31,8 @@ jobs:
       pull-requests: write
     with:
       image_name: xfce-linux
+      # bst-ci's default image can have an older BuildStream than the junctions need.
+      bst2_image: registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2@sha256:3e1d4973335903b36c7eacfcaa1e90526e1198e90df2d969d03995039fa15b3b  # bst2:0fadcdcabdb66c7b6cd3721072fd41abe38f5c10
       bst_target: oci/xfce-linux.bst
       num_chunks: '10'
       core_split: '200'

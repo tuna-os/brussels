@@ -20,7 +20,9 @@ description: |
   fixes, so this pins a master commit (docs/retro.md).
 
 build-depends:
-- freedesktop-sdk.bst:public-stacks/buildsystem-make.bst
+- freedesktop-sdk.bst:public-stacks/runtime-gnu.bst
+- freedesktop-sdk.bst:components/grep.bst
+- freedesktop-sdk.bst:components/sed.bst
 
 sources:
 - kind: git_repo

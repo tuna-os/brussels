@@ -96,3 +96,19 @@ def test_bst2_pins_use_one_buildstream_2_8_build():
     assert pins, "no bst2 image reference found"
     bad = [f"{p}: {r}" for p, r in pins if not r.endswith(f"/bst2@{BST2_DIGEST}")]
     assert not bad, "bst2 image is not the BuildStream 2.8 build:\n" + "\n".join(bad)
+
+
+BST_CI_DEFAULT = re.compile(r"uses: tuna-os/bst-ci/\.github/workflows/(?:estimate-build|multirunner-build)\.yml@")
+
+
+def test_bst_ci_callers_pass_the_bst2_image():
+    """bst-ci's reusable workflows have their own default pin, which can be
+    another BuildStream: callers must pass ours."""
+    callers = [p for p in _files() if BST_CI_DEFAULT.search(p.read_text())]
+    assert callers, "no bst-ci build workflow caller found"
+    bad = [
+        str(p.relative_to(REPO))
+        for p in callers
+        if not re.search(rf"^\s+bst2_image: \S+/bst2@{BST2_DIGEST}", p.read_text(), re.M)
+    ]
+    assert not bad, f"pass bst2_image to bst-ci: {bad}"
