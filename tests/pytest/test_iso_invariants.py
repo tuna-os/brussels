@@ -119,6 +119,20 @@ def test_justfile_directory_paths_resolve():
     assert not missing, f"Justfile paths that do not exist: {missing}"
 
 
+def test_no_tracked_elf_binaries():
+    """The publish job once ran a prebuilt binary from git as root (#307)."""
+    tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=REPO)
+    binaries = []
+    for entry in filter(None, tracked.split(b"\0")):
+        path = REPO / os.fsdecode(entry)
+        if path.is_symlink() or not path.is_file():
+            continue
+        with path.open("rb") as stream:
+            if stream.read(4) == b"\x7fELF":
+                binaries.append(os.fsdecode(entry))
+    assert not binaries, f"tracked ELF binaries: {binaries}"
+
+
 def test_dashboard_defaults_target_this_project():
     src = (REPO / "tools" / "bst-dashboard.py").read_text()
     assert "oci/aurora.bst" not in src
