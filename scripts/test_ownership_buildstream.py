@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-IMAGE = "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2@sha256:2ca3b449b594e9284bd60f436a4efad1365116b7d3d7129fd08b7a4f459d3561"  # bst2:64eb0b4930d57a92710822898fb73af6cc1ae35d
+IMAGE = "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2@sha256:3e1d4973335903b36c7eacfcaa1e90526e1198e90df2d969d03995039fa15b3b"  # bst2:0fadcdcabdb66c7b6cd3721072fd41abe38f5c10
 
 
 @unittest.skipUnless(os.environ.get("DAKOTA_OWNERSHIP_REAL_BST") == "1", "run via just test-ownership-buildstream")

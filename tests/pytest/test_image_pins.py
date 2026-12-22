@@ -84,3 +84,15 @@ def test_unpinned_script_is_rejected():
         assert "scripts/deploy.sh" in str(exc)
     else:
         raise AssertionError("expected unpinned script to fail")
+
+
+# bst2:0fadcdcabdb66c7b6cd3721072fd41abe38f5c10, BuildStream 2.8.1: the build
+# that gnome-build-meta 51.2 (min-version 2.8) uses in its own CI.
+BST2_DIGEST = "sha256:3e1d4973335903b36c7eacfcaa1e90526e1198e90df2d969d03995039fa15b3b"
+
+
+def test_bst2_pins_use_one_buildstream_2_8_build():
+    pins = [(p.relative_to(REPO), r) for p in _files() for r in _refs(p) if "/bst2@" in r]
+    assert pins, "no bst2 image reference found"
+    bad = [f"{p}: {r}" for p, r in pins if not r.endswith(f"/bst2@{BST2_DIGEST}")]
+    assert not bad, "bst2 image is not the BuildStream 2.8 build:\n" + "\n".join(bad)
