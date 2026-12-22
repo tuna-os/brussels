@@ -11,6 +11,8 @@ name: Capture Screenshots
 # and hero pictures, facts.txt and versions.txt to the public ci-screenshots
 # branch, under capture/<run id>/<image>/. It also runs after a failed
 # capture, so that a program that does not start hides no other picture.
+# Only a run on main publishes. A run on another branch leaves its pictures in
+# the brussels-screenshots artifact.
 
 on:
   workflow_dispatch:
@@ -254,7 +256,11 @@ jobs:
     needs: capture
     # Also after a failed capture: that job fails if xfce4-terminal does not
     # start, and the Thunar picture and the facts are needed then too.
-    if: ${{ !cancelled() }}
+    # Only on main: a dispatch on another branch runs that branch's version of
+    # this file, which nobody has reviewed. Its pictures stay in the artifact.
+    # A branch can also remove this line, but a push to a branch needs the same
+    # contents: write access that this job has.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     # The only job that can write. No checkout and no repository code here.

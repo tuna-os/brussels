@@ -64,8 +64,26 @@ def test_pictures_are_published_when_capture_fails():
     # The capture job fails if xfce4-terminal does not start, but the Thunar
     # picture and the facts must still reach the branch. Without a status
     # function, GitHub skips a job whose `needs` failed.
-    assert JOBS["publish-pictures"]["if"] == "${{ !cancelled() }}"
+    assert "!cancelled()" in JOBS["publish-pictures"]["if"]
     assert _step("capture", "Upload screenshots")["if"] == "always()"
+
+
+def test_only_main_publishes():
+    # workflow_dispatch can select any branch. The write token and the public
+    # branch are for a run of the reviewed workflow only. Compare the whole
+    # expression, so that no `||` can widen it.
+    assert JOBS["publish-pictures"]["if"] == "${{ !cancelled() && github.ref == 'refs/heads/main' }}"
+    # The capture itself still works on a branch.
+    assert "if" not in JOBS["capture"]
+    # Dispatch only: no event that lets another repository start the job.
+    assert list(DOC[True]) == ["workflow_dispatch"]
+
+
+def test_the_write_token_reaches_one_step():
+    steps = JOBS["publish-pictures"]["steps"]
+    assert "env" not in DOC and "env" not in JOBS["publish-pictures"]
+    readers = [s["name"] for s in steps if "secrets." in str(s) or "github.token" in str(s)]
+    assert readers == ["Commit the pictures to ci-screenshots"]
 
 
 def test_workflow_uploads_serial_logs():
