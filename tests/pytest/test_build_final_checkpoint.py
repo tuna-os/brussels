@@ -17,6 +17,7 @@ import yaml
 REPO = Path(__file__).resolve().parents[2]
 JOBS = yaml.safe_load((REPO / ".github/workflows/build-multirunner.yml").read_text())["jobs"]
 JOB = JOBS["build_final"]
+ESTIMATE_FILE = REPO / ".github/workflows/estimate-build.yml"
 STEPS = {s["name"]: s for s in JOB["steps"] if "name" in s}
 
 
@@ -56,6 +57,26 @@ def test_every_element_is_planned_and_no_stage_is_left_out():
     # Core and the chunks save partial work, so that later runs continue from it.
     assert inputs["soft_core_budget"] is True
     assert inputs["soft_chunk_budget"] is True
+
+
+def test_estimate_describes_the_nightly_plan():
+    """estimate-build.yml copies the nightly's plan inputs; they must not drift apart (#315).
+
+    plan_from_remotes is the one accepted difference. It holds only while the
+    nightly plans every element, and the comment above the input explains it.
+    """
+    nightly = JOBS["multirunner"]["with"]
+    estimate = yaml.safe_load(ESTIMATE_FILE.read_text())["jobs"]["estimate"]["with"]
+    for name in ("image_name", "bst_target", "core_split", "extra_core_targets"):
+        assert estimate[name] == nightly[name], name
+    # The nightly's value is an expression with the default for scheduled runs.
+    assert nightly["num_chunks"] == "${{ inputs.num_chunks || '%s' }}" % estimate["num_chunks"]
+
+    assert estimate["plan_from_remotes"] is True
+    comment = re.search(r"((?: +#.*\n)*) +plan_from_remotes:", ESTIMATE_FILE.read_text()).group(1)
+    differs = nightly["plan_from_remotes"] is not True
+    # Equal again: delete the comment. Different: the comment has to say why.
+    assert ("build-multirunner.yml" in comment and "#315" in comment) is differs
 
 
 def test_stage_archives_are_restored_without_element_keys(tmp_path):

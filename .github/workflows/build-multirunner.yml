@@ -224,7 +224,8 @@ jobs:
       # long for one environment variable (128 KiB). Turn them back on when the
       # junction pins match a current Dakota build again and a nightly is green.
       # tests/pytest/test_build_final_checkpoint.py pins both values: change it
-      # in the same PR.
+      # in the same PR. estimate-build.yml keeps plan_from_remotes on; its
+      # comment says why.
       plan_from_remotes: false
       element_cache: false
 
