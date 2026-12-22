@@ -52,9 +52,8 @@ Gray bevels. Navy title bars. A chunky taskbar. Below them is a 2026 system:
 an immutable image, XFCE, and a Wayland compositor (xfwl4) that draws this
 classic look. The variant is one small layer on top of Brussels.
 
-**You cannot install it yet.** The package stays private until a build with
-the artwork and name changes of [issue 330](https://github.com/tuna-os/brussels/issues/330)
-has passed. See [`docs/retro.md`](docs/retro.md).
+It is an experimental nightly variant, tested only in a virtual machine. See
+[`docs/retro.md`](docs/retro.md) for the details.
 
 ## Stable release channel
 

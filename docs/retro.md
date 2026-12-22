@@ -7,14 +7,16 @@ Wayland session. xfwl4, the Wayland compositor of XFCE, draws the window
 frames of the Retro theme. The menu, the panel, and the applications are the
 XFCE programs, with no changes.
 
-**There is no public image yet.** You cannot pull or install it. The package
-`ghcr.io/tuna-os/brussels-retro` stays private. Nobody promotes it until a
-build with the changes of [issue 330](https://github.com/tuna-os/brussels/issues/330)
-has passed. The owner decided that on 2026-12-04.
+The image is `ghcr.io/tuna-os/brussels-retro`. It is an experimental nightly
+variant, and we tested it only in a virtual machine. The build condition of
+[issue 330](https://github.com/tuna-os/brussels/issues/330) was met on
+2026-12-22 by [run 51022327225](https://github.com/tuna-os/brussels/actions/runs/51022327225).
 
-We removed the old pictures of the variant. They showed the earlier icons,
-cursors, names, and the "Start" label. New pictures come from a build of
-this layer: see [How to make the pictures](#how-to-make-the-pictures).
+[Pictures of that image](https://github.com/tuna-os/brussels/tree/ci-screenshots/capture/51035316468/brussels-retro)
+are on the `ci-screenshots` branch:
+[the desktop](https://github.com/tuna-os/brussels/blob/ci-screenshots/capture/51035316468/brussels-retro/hero.png),
+[the file manager](https://github.com/tuna-os/brussels/blob/ci-screenshots/capture/51035316468/brussels-retro/file-manager.png),
+and [the terminal](https://github.com/tuna-os/brussels/blob/ci-screenshots/capture/51035316468/brussels-retro/terminal.png).
 
 ## What the 2026-12-04 decision changed
 
@@ -41,16 +43,16 @@ These items remain open:
 - The GTK, xfwm4, and notification themes still come from the Chicago95
   source tree. We removed the Windows flag, Internet Explorer, hourglass,
   and wordmark images, and we updated `index.theme` to use `Adwaita`. Their
-  widget style is the classic look itself. Nobody has reviewed whether that
-  style needs a new design. The owner can ask for one.
-- No build of `main` that contains the cleanup has passed. Nightly runs
-  50514440101 and 50529947735 timed out in `build_final` before reaching the
-  theme audits. Run 50671449036 (2026-12-20, on `main` at the #435 checkpoint
-  commit) also failed in `build_final`. Run 50918509114 (2026-12-21) timed out
-  in the retro layer step while building freedesktop-sdk bootstrap elements
-  from source, before the theme audits. The package stays private and
-  non-promoted until a full build with the cleanup passes, someone reviews the
-  new pictures, and the owner deletes the old `brussels-winblues` package.
+  widget style is the classic look itself. The 2026-12-04 decision did not
+  ask for a new widget design, so the style stays unless the owner asks for
+  one.
+- The old `brussels-winblues` package holds the earlier artwork and names. Do
+  not use it. A separate issue tracks its removal by the owner.
+
+Run 51022327225 built and published `main` with the cleanup. The three pictures
+of that image were reviewed on the maintainer's behalf. They show the "Menu"
+button, the `Retro` theme name, and no Windows flag, hourglass, or old names.
+They do not show the About Xfce dialog.
 
 ## How to make the pictures
 
@@ -128,14 +130,21 @@ These items do not work, or nobody has tested them yet:
   the default background.
 - **Not tested on hardware.** We examined the variant in a virtual machine
   only.
-- **Window frame.** Part of the frame was missing on some windows. Refer to
-  [issue 329](https://github.com/tuna-os/brussels/issues/329). The report was
-  for xfwl4 0.1.0. Nobody has confirmed it on xfwl4 4.21.1. To check it, run
-  `capture-screenshots.yml` on `main` with `image=brussels-retro`. The run puts
-  its pictures on the `ci-screenshots` branch. A run on another branch keeps
-  them in its artifact only.
 - **Free space.** Thunar shows 0 bytes of free space for `/usr`, because the
   root file system is a read-only composefs image.
+
+## Window frames
+
+An earlier report for xfwl4 0.1.0 said that part of the frame was missing on
+some windows. Refer to [issue 329](https://github.com/tuna-os/brussels/issues/329).
+The frames of Thunar, the terminal, and Appearance are complete in the pictures of
+[run 51035316468](https://github.com/tuna-os/brussels/actions/runs/51035316468),
+which used xfwl4 4.21.1 in a virtual machine. Nobody has tested them on
+hardware.
+
+To check the frames again, run `capture-screenshots.yml` on `main` with
+`image=brussels-retro`. The run puts its pictures on the `ci-screenshots`
+branch. A run on another branch keeps them in its artifact only.
 
 ## Credits
 
