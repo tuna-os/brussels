@@ -449,7 +449,7 @@ luks-boot-qemu-installed target:
         -drive "if=pflash,format=raw,file=${OVMF_VARS}" \
         -drive "if=none,id=disk,file={{luks-qemu-disk}},format=qcow2" \
         -device virtio-blk-pci,drive=disk \
-        -netdev user,id=net0 \
+        -netdev user,id=net0,hostfwd=tcp:127.0.0.1:{{luks-qemu-ssh-port}}-:22 \
         -device virtio-net-pci,netdev=net0 \
         -monitor "unix:{{luks-qemu-monitor-installed}},server,nowait" \
         -serial "file:{{luks-qemu-serial-installed}}" \
@@ -514,6 +514,12 @@ plain-test-qemu target installer_channel="stable":
     just plain-qemu-monitor-installed="{{plain-qemu-monitor-installed}}" \
          plain-qemu-serial-installed="{{plain-qemu-serial-installed}}" \
          plain-wait-boot {{target}}
+    just luks-qemu-ssh-port={{luks-qemu-ssh-port}} plain-login-qemu {{target}}
+
+# Log in to the installed system with the account the installer created. The
+# image ships no account, so without this login an install is unusable.
+plain-login-qemu target:
+    ./scripts/installed-login-qemu.sh "{{luks-qemu-ssh-port}}"
 
 # Run fisherman plain (no-encryption) install via SSH into the live QEMU VM.
 plain-install-qemu target:

@@ -51,13 +51,6 @@ config:
       systemd-sysusers --root /layer
 
     - |
-      # Remove the root password for live-style access. The image ships no
-      # other account: the installer creates the first user (brussels#342).
-      if [ -f /layer/etc/shadow ]; then
-        sed -i "s|^root:[^:]*:|root::|" /layer/etc/shadow
-      fi
-
-    - |
       # Skip GNOME Initial Setup for new users (use skeleton)
       mkdir -p /layer/etc/skel/.config
       touch /layer/etc/skel/.config/gnome-initial-setup-done

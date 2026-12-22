@@ -25,6 +25,11 @@ SSH_OPTS="-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLeve
 SSH="sshpass -p live ssh $SSH_OPTS liveuser@127.0.0.1 -p ${SSH_PORT}"
 SCP="sshpass -p live scp $SSH_OPTS -P ${SSH_PORT}"
 
+# The account that the test recipe creates. installed-login-qemu.sh logs in to
+# the installed system with it.
+INSTALL_USER="${INSTALL_USER:-tester}"
+INSTALL_PASSWORD="${INSTALL_PASSWORD:-testpassword}"
+
 # ─────────────────────────────────────────────────────────────────────────
 # Common Image Resolution
 # ─────────────────────────────────────────────────────────────────────────
@@ -55,7 +60,9 @@ lib_shipped_recipe() {
 
 # lib_build_recipe <out-file> <hostname> <encryption-json> <install-image>
 # Writes the test recipe to <out-file> and sets COMPOSEFS_BACKEND. Only disk,
-# hostname and encryption are test-specific.
+# hostname, encryption and the values of the account are test-specific. The
+# shipped images.json decides if there is an account: the installer asks for
+# one unless needs_user_creation is false.
 lib_build_recipe() {
 	local out="$1" hostname="$2" encryption="$3" install_image="$4"
 	lib_shipped_recipe
@@ -76,7 +83,9 @@ lib_build_recipe() {
 		--argjson encryption "${encryption}" \
 		--arg disk "${DISK}" \
 		--arg hostname "${hostname}" \
-		--arg install_image "${install_image}" '
+		--arg install_image "${install_image}" \
+		--arg username "${INSTALL_USER}" \
+		--arg password "${INSTALL_PASSWORD}" '
 		{
 			disk: $disk,
 			filesystem: $entry.filesystem,
@@ -86,6 +95,8 @@ lib_build_recipe() {
 			encryption: $encryption,
 			flatpaks: []
 		}
+		+ (if $entry.needs_user_creation == false then {}
+			else {user: {username: $username, fullname: "Test User", password: $password, groups: ["wheel"]}} end)
 		+ (if $recipe.composeFsBackend
 			# Composefs: install from the embedded media OCI layout.
 			then {image: $install_image}

@@ -240,6 +240,13 @@ lint:
         "{{image_name}}:{{image_tag}}" \
         bootc container lint
 
+    # No account may have an empty password field: that is a login with no
+    # password. This reads the exported image, so it also covers the junctions.
+    echo "==> Checking {{image_name}}:{{image_tag}} for accounts with an empty password..."
+    $SUDO_CMD podman run --rm --pull=never \
+        "{{image_name}}:{{image_tag}}" \
+        cat /etc/passwd /etc/shadow | ./scripts/check-empty-passwords.sh
+
 # ── Dashboard ────────────────────────────────────────────────────────
 [group('build')]
 dashboard:

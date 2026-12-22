@@ -247,8 +247,10 @@ TCP port.
 
 `sshd` is enabled, but the image ships no authorized keys and keeps OpenSSH's
 default `PermitRootLogin prohibit-password`, so `ssh root@` fails with
-`Permission denied (publickey)` until you add your own key. Log in on the serial
-console first and append your public key to `/root/.ssh/authorized_keys`.
+`Permission denied (publickey)` until you add your own key. The image has no
+user account and root has no usable password, so you cannot log in on the serial
+console. Use the debug shell on ttyS1, which is a root shell, and append your
+public key to `/root/.ssh/authorized_keys`.
 
 **Podman fallback** (used when `qemu-system-x86_64` is missing): the recipe runs
 `ghcr.io/qemus/qemu` (pinned by digest) instead. It prints a web/VNC URL on the
