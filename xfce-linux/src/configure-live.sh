@@ -187,8 +187,8 @@ Requires=display-manager.service
 [Service]
 Type=oneshot
 ExecStart=/bin/echo XFCE_LINUX_LIVE_READY
-StandardOutput=tty
-TTYPath=/dev/ttyS0
+StandardOutput=journal+console
+StandardError=journal+console
 
 [Install]
 WantedBy=multi-user.target
@@ -200,7 +200,10 @@ systemctl enable live-ready.service
 # session to come up (xfwl4, xfce4-session, xfce4-panel, xfdesktop running
 # as liveuser) and writes XFCE_LINUX_SESSION_READY to the serial console, or
 # XFCE_LINUX_SESSION_FAILED with the process list after 4 minutes.
-# build-iso.yml gates on the token.
+# scripts/live-boot-check.sh (build-iso.yml) gates on the token.
+#
+# Both markers go through journald. A unit that opens /dev/ttyS0 itself loses it
+# when serial-getty@ttyS0 starts and hangs up the line, and its report is gone.
 cat > /usr/libexec/xfce-linux-session-check << 'SCEOF'
 #!/bin/sh
 for _ in $(seq 1 48); do
@@ -227,8 +230,8 @@ After=live-ready.service
 [Service]
 Type=oneshot
 ExecStart=/usr/libexec/xfce-linux-session-check
-StandardOutput=tty
-TTYPath=/dev/ttyS0
+StandardOutput=journal+console
+StandardError=journal+console
 
 [Install]
 WantedBy=multi-user.target
