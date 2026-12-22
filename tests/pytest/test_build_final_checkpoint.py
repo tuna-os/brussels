@@ -1,10 +1,13 @@
 """build_final keeps its progress when the build times out (#330).
 
 A timed-out build_final saved nothing, so every night started cold and hit the
-same limit. The element cache is filled even after a failed build, the build
-timeout leaves room for the fill inside the job limit, and the log is kept.
+same limit. When the element cache is on, it is filled even after a failed build.
+The build timeout leaves room for the fill inside the job limit, and the log is
+kept. While the element cache is off, core and the chunks save the progress
+and build_final restores their archives (#315).
 """
 
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -39,6 +42,43 @@ def test_remote_plan_and_element_cache_change_together():
     inputs = JOBS["multirunner"]["with"]
     assert isinstance(inputs["plan_from_remotes"], bool)
     assert inputs["plan_from_remotes"] is inputs["element_cache"]
+
+
+def test_every_element_is_planned_and_no_stage_is_left_out():
+    """The nightly started cold each night with these two inputs on (#315).
+
+    To turn them on again, first meet the condition in the comment above the
+    inputs in build-multirunner.yml, then change this test in the same PR.
+    """
+    inputs = JOBS["multirunner"]["with"]
+    assert inputs["plan_from_remotes"] is False
+    assert inputs["element_cache"] is False
+    # Core and the chunks save partial work, so that later runs continue from it.
+    assert inputs["soft_core_budget"] is True
+    assert inputs["soft_chunk_budget"] is True
+
+
+def test_stage_archives_are_restored_without_element_keys(tmp_path):
+    """element_cache: false gives no keys; build_final must then restore the archives (#315)."""
+    pull = STEPS["Pull the element cache"]
+    assert pull["env"]["ELEMENT_KEYS"] == "${{ needs.multirunner.outputs.element_keys }}"
+    output = tmp_path / "output"
+    output.touch()
+    subprocess.run(
+        ["bash", "-c", pull["run"]],
+        cwd=tmp_path, check=True,
+        env={
+            "PATH": os.environ["PATH"],
+            "HOME": str(tmp_path),
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_OUTPUT": str(output),
+            "ELEMENT_KEYS": "",
+        },
+    )
+    # No output: `complete` is not 'true', and `script` is empty.
+    assert output.read_text() == ""
+    assert STEPS["Download and Merge CAS Chunks"]["if"] == "steps.element_cache.outputs.complete != 'true'"
+    assert "steps.element_cache.outputs.script != ''" in STEPS["Fill the element cache"]["if"]
 
 
 def test_build_log_is_summarised_and_uploaded():

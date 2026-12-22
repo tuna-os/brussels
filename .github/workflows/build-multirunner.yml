@@ -223,6 +223,8 @@ jobs:
       # Change both inputs together: a full plan can make element_keys too
       # long for one environment variable (128 KiB). Turn them back on when the
       # junction pins match a current Dakota build again and a nightly is green.
+      # tests/pytest/test_build_final_checkpoint.py pins both values: change it
+      # in the same PR.
       plan_from_remotes: false
       element_cache: false
 
