@@ -29,8 +29,9 @@ PIPELINE_SUMMARY_RE = re.compile(r"^Pipeline Summary\s*$")
 SUMMARY_TOTAL_RE    = re.compile(r"^\s+Total:\s+(\d+)")
 SUMMARY_QUEUE_RE    = re.compile(r"^\s+(Pull|Build) Queue:\s+processed (\d+), skipped (\d+), failed (\d+)")
 
-# Failure Summary element lines: "    kde-build-meta.bst:kde/plasma/foo.bst:"
-FAILURE_ELEM_RE = re.compile(r"^\s+([\w\-]+\.bst:)?kde/[\w/.\-]+\.bst:\s*$")
+# Failure Summary element lines: "    xfce-linux/foo.bst:", or with one or more
+# junction prefixes, "    gnome-build-meta.bst:core/foo.bst:"
+FAILURE_ELEM_RE = re.compile(r"^\s+(?:[\w/.+\-]+\.bst:)+\s*$")
 
 # Log path line inside failure output: "    /root/.cache/buildstream/logs/gnome/..."
 BST_LOG_PATH_RE = re.compile(r"^\s+/root/\.cache/buildstream/logs/(\S+\.log)\s*$")
@@ -138,7 +139,7 @@ def parse_line(raw: str, state):
                 s.failure_count = _fl
         state.update(_backfill_failures)
 
-    # Failure Summary element lines: "    kde-build-meta.bst:kde/plasma/foo.bst:"
+    # Failure Summary element lines: "    xfce-linux/foo.bst:"
     # These are root-cause failures only (BST omits cascade failures from this section).
     fm = FAILURE_ELEM_RE.match(clean)
     if fm:
