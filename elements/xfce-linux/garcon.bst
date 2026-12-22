@@ -19,4 +19,4 @@ sources:
 - kind: git_repo
   url: xfce:xfce/garcon.git
   track: garcon-4.21.*
-  ref: garcon-4.21.0-0-g8ffd94b7c6a392501ed66e4c44dcf3b539079caa
+  ref: garcon-4.21.1-0-g9e4610bb03a07bcd31ecaf0c30571c6c3a22d136
