@@ -26,6 +26,10 @@ on:
         description: 'Number of parallel dependency chunks'
         type: string
         default: '10'
+      boot_test:
+        description: 'Build a live ISO from the exported image and boot it in QEMU (no push)'
+        type: boolean
+        default: false
       runner:
         # `runs-on` moves only build_final, to the 16-CPU `bst-amd64` pool in
         # tuna-os/ci .github/runs-on.yml. `default` does what the repository
@@ -580,6 +584,31 @@ jobs:
             BUILD_IMAGE_NAME="brussels-${v}" just lint
           done
 
+      # Merge gate of brussels#160: a live ISO whose payload is the image
+      # exported above (no payload_ref file, so iso-sd-boot uses
+      # localhost/xfce-linux:latest). boot_test boots it. Nothing is pushed.
+      - name: Build live ISO from the exported image
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.boot_test }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq podman buildah mtools xorriso skopeo
+          sudo ln -sf "$(command -v just)" /usr/local/bin/just
+          rm -f xfce-linux/payload_ref
+          sudo mkdir -p /var/iso-build
+          # debug=1 lets boot_test install over SSH. The ISO is not published.
+          sudo just debug=1 installer_channel=stable output_dir=/var/iso-build iso-sd-boot xfce-linux
+          sudo chown -R "$(id -u):$(id -g)" /var/iso-build
+
+      - name: Upload the live ISO for boot_test
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.boot_test }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: boot-test-iso
+          path: /var/iso-build/xfce-linux-live.iso
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
       - name: Upload build logs
         if: always()
         uses: actions/upload-artifact@v7.0.2
@@ -635,6 +664,77 @@ jobs:
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest from the push"; exit 1; }
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
 
+
+  # Boots the ISO of a boot_test dispatch. A job of its own on a hosted
+  # runner, because the AWS pool of build_final has no /dev/kvm.
+  boot_test:
+    name: Boot the live ISO, install and log in
+    needs: build_final
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.boot_test }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Just
+        uses: extractions/setup-just@v4.0.0
+        with:
+          just-version: '1.59.0'
+
+      - name: Download the live ISO
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: boot-test-iso
+          path: output
+
+      - name: Boot the live ISO (UEFI + serial)
+        timeout-minutes: 20
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            qemu-system-x86 qemu-system-gui ovmf imagemagick xvfb x11-utils \
+            libegl1 libgles2 libgl1 libegl-mesa0 libgl1-mesa-dri libgbm1
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | \
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          xvfb-run -a -s '-screen 0 3840x2160x24' \
+            scripts/live-boot-check.sh output/xfce-linux-live.iso
+
+      # Install this tree's image from the ISO, log in through greetd with the
+      # account that the recipe creates, and require the XFCE session.
+      - name: Install from the ISO and log in through greetd
+        timeout-minutes: 45
+        env:
+          REQUIRE_SESSION: '1'
+          INSTALLED_QEMU_DISPLAY: -vga none -device virtio-vga-gl -display sdl,gl=on
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GBM_ALWAYS_SOFTWARE: '1'
+        run: |
+          sudo apt-get install -y -qq qemu-utils socat sshpass jq
+          xvfb-run -a -s '-screen 0 3840x2160x24' \
+            just output_dir=output plain-test-qemu xfce-linux stable
+          sudo chmod a+r /tmp/xfce-linux-qemu-plain-*.log
+
+      - name: Upload boot test screenshot and logs
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: boot-test-xfce-linux
+          path: |
+            screenshot.png
+            serial.log
+            qemu.log
+            installed-session.png
+            /tmp/xfce-linux-qemu-plain-*.log
+          if-no-files-found: warn
+          retention-days: 7
 
   # ── Phase 4b: Secure Boot signature (#352) ─────────────────────────
   # The only job with the key. It checks out nothing of this repository and

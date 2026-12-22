@@ -66,12 +66,18 @@ def test_the_layer_makes_no_whiteouts_and_still_requires_xfwl4():
 
 def test_the_default_session_is_xfwl4_and_nobody_logs_in_automatically():
     conf = stack_commands()
-    assert "DefaultSession=xfwl4" in conf
-    # GDM reads FallbackSession, not DefaultSession. Without it a new user
-    # gets the greeter's gnome-login session and sees the login screen again
-    # (Bootables boot test, tuna-os/bootables#50).
-    assert "FallbackSession=xfwl4" in conf
-    assert "FallbackSession=xfwl4" in script()
+    greetd = (REPO / "elements" / "xfce-linux" / "greetd.bst").read_text()
+    xfce4 = (REPO / "elements" / "xfce-linux" / "xfce4-session.bst").read_text()
+    assert "wayland-sessions/xfce-wayland.desktop" in xfce4  # removed: xfwl4 is the only session
+    assert "initial_session" not in greetd
+    # greetd starts regreet on weston's kiosk shell, and regreet lists
+    # /usr/share/wayland-sessions, where the only entry is xfwl4.desktop.
+    assert 'command = "weston --shell=kiosk-shell.so -- /usr/bin/regreet"' in greetd
+    assert "/usr/share/wayland-sessions" in greetd
+    assert "resources/xfwl4.desktop.in" in (REPO / "elements" / "xfce-linux" / "xfwl4.bst").read_text()
+    assert "|| true" not in "\n".join(
+        line for line in conf.splitlines() if "greetd" in line or "set-default" in line
+    ), "a missing display manager must fail the build"
     assert "AutomaticLogin" not in conf
     assert "AutomaticLogin" not in script()
 

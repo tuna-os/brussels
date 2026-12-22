@@ -260,7 +260,7 @@ first free port from `8006` upward. The container forwards SSH on `127.0.0.1:222
 ### Verify XFCE Installation
 
 The image is built from source by BuildStream on a freedesktop-sdk base
-(`gnome-build-meta.bst:oci/gnomeos/stack.bst`). There is **no package manager
+(`elements/xfce-linux/deps.bst`, one layer, no parent image). There is **no package manager
 and no dpkg database inside the guest**. Examine the filesystem and systemd
 instead.
 
@@ -272,11 +272,11 @@ ls /usr/bin | grep -E 'xfce|xf' | head -20
 ls -la /usr/lib/xfce4/
 
 # Check the display manager
-systemctl status gdm
+systemctl status greetd
 
-# View greeter/session logs — the session is 'xfwl4' (wayland-sessions/xfwl4.desktop), started by GDM;
+# View greeter/session logs — the session is 'xfwl4' (wayland-sessions/xfwl4.desktop), started by greetd;
 # there is no xfce-session unit
-journalctl -u gdm -n 50
+journalctl -u greetd -n 50
 ```
 
 ## Known Issues & Solutions

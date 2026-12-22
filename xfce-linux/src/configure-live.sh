@@ -4,7 +4,7 @@
 # Runs inside the final xfce-linux container stage with:
 #   --cap-add sys_admin --security-opt label=disable
 #
-# This script handles: live user, GDM autologin into XFCE Wayland session,
+# This script handles: live user, greetd autologin into XFCE Wayland session,
 # tuna-installer autostart, and live-environment hardening.
 
 set -exo pipefail
@@ -112,16 +112,18 @@ mkdir -p /home/liveuser/.config
 touch /home/liveuser/.config/gnome-initial-setup-done
 chown -R liveuser:liveuser /home/liveuser/.config
 
-# ── GDM autologin into XFCE Wayland session ───────────────────────────────────
-# xfce-linux ships the xfwl4 session (wayland-sessions/xfwl4.desktop) as the
-# default GDM session.
-# FallbackSession must be set so GDM launches XFCE and not GNOME: GDM reads
-# that key, not DefaultSession, for a user with no saved session.
+# ── Autologin into the XFCE Wayland session ──────────────────────────────────
+# xfce-linux ships the xfwl4 session (wayland-sessions/xfwl4.desktop).
+# The ISO is built from the last PUBLISHED image, which is either GDM-based
+# (older) or greetd-based (composed image). The display manager is chosen by
+# what the payload contains: greetd's initial_session, or GDM's AutomaticLogin
+# (with FallbackSession set, since GDM reads that key rather than
+# DefaultSession for a user with no saved session).
 #
 # The session name must exist in the payload image. The image called it
 # xfce-wayland before the source build (#300) and xfwl4 after it, and the ISO
 # is built from the last PUBLISHED image, which can be older than this
-# script. With a name that GDM does not find, GDM logs the live user into
+# script. With a name that the display manager does not find, GDM logs the live user into
 # the GNOME session that gnome-build-meta also ships, with no error: the ISO
 # then boots to GNOME Shell (#315). So take the name from the image, and
 # stop the build when the image has no XFCE Wayland session at all.
@@ -137,8 +139,33 @@ if [ -z "${LIVE_SESSION}" ]; then
     exit 1
 fi
 echo "Live session: ${LIVE_SESSION}"
-mkdir -p /etc/gdm
-cat > /etc/gdm/custom.conf << GDMEOF
+LIVE_EXEC="$(sed -n 's/^Exec=//p' "/usr/share/wayland-sessions/${LIVE_SESSION}.desktop" | head -n1)"
+test -n "${LIVE_EXEC}"
+# Desktop-entry field codes (%u, %f ...) are not valid in a greetd command,
+# and the value is embedded in a TOML string.
+LIVE_EXEC="$(printf '%s' "${LIVE_EXEC}" | sed 's/ *%[a-zA-Z%]//g')"
+case "${LIVE_EXEC}" in
+    *[\"\\]*) echo "ERROR: unsupported characters in Exec= of ${LIVE_SESSION}.desktop" >&2; exit 1 ;;
+esac
+if [ -f /usr/lib/systemd/system/greetd.service ]; then
+    DISPLAY_MANAGER=greetd
+    mkdir -p /etc/greetd
+    cat > /etc/greetd/config.toml << GREETDEOF
+[terminal]
+vt = 1
+
+[default_session]
+command = "weston --shell=kiosk-shell.so -- /usr/bin/regreet"
+user = "greeter"
+
+[initial_session]
+command = "${LIVE_EXEC}"
+user = "liveuser"
+GREETDEOF
+else
+    DISPLAY_MANAGER=gdm
+    mkdir -p /etc/gdm
+    cat > /etc/gdm/custom.conf << GDMEOF
 [daemon]
 AutomaticLoginEnable=True
 AutomaticLogin=liveuser
@@ -146,9 +173,11 @@ FallbackSession=${LIVE_SESSION}
 DefaultSession=${LIVE_SESSION}
 WaylandEnable=True
 GDMEOF
+fi
+echo "Display manager configured: ${DISPLAY_MANAGER}"
 
-# Tell AccountsService that liveuser should use the xfwl4 session.
-# Without this, GDM may fall back to whatever session was last used globally.
+# Tell AccountsService that liveuser should use the xfwl4 session
+# (the GDM path needs it). Without this, GDM may fall back to whatever session was last used globally.
 mkdir -p /var/lib/AccountsService/users
 cat > /var/lib/AccountsService/users/liveuser << ACEOF
 [User]
@@ -196,7 +225,8 @@ LREOF
 systemctl enable live-ready.service
 
 # ── Session smoke marker ──────────────────────────────────────────────────────
-# live-ready only proves that GDM started. This unit waits for the autologin
+# live-ready only proves that the display manager (greetd or GDM, whichever
+# the payload ships) started. This unit waits for the autologin
 # session to come up (xfwl4, xfce4-session, xfce4-panel, xfdesktop running
 # as liveuser) and writes XFCE_LINUX_SESSION_READY to the serial console, or
 # XFCE_LINUX_SESSION_FAILED with the process list after 4 minutes.

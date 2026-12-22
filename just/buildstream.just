@@ -135,7 +135,8 @@ export:
     # here, on the loaded image, because the squash writes a single layer: a
     # layer-level whiteout in the BuildStream layer made `podman pull` fail
     # ("duplicates of file paths not supported", run 46247113959). Brussels is
-    # XFCE only; gnome-shell and GDM stay as the greeter (ADR 0001).
+    # XFCE only; the greeter is greetd + regreet on weston's kiosk shell.
+    # The removals below only guard against GNOME entries from a future dependency.
     #
     # XFCE_ONLY_REMOVE is the one list of removed paths: the RUN below and
     # the ownership sidecar both use it. A `*` matches in the last component
