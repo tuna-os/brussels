@@ -49,6 +49,14 @@ ACCOUNTS=$(login "sudo -k -S -p '' cat /etc/passwd /etc/shadow" <<<"${INSTALL_PA
 }
 echo "${INSTALL_USER} logged in and used sudo."
 
+# With no password given (-n), sudo must refuse. As below, this only warns,
+# because the published image can be older; `just lint` fails on the new one.
+if login 'sudo -k -n true' 2>/dev/null; then
+	echo "::warning::sudo asks for no password in the installed image"
+else
+	echo "sudo asks for the password."
+fi
+
 # The ISO of a pull request holds the published image, which can be older than
 # this tree. So this only warns; `just lint` fails on the image that is built.
 if ! "${SCRIPT_DIR}/check-empty-passwords.sh" <<<"${ACCOUNTS}"; then

@@ -15,6 +15,7 @@ EMPTY = "root:x:0:0::/root:/bin/bash\nroot::20000::::::\n"
 FAKE_SSHPASS = """#!/usr/bin/bash
 printf '%s\\n' "$*" >> "$FAKE_LOG"
 case "$*" in
+    *"sudo -k -n "*) exit "${FAKE_SUDO_NEEDS_PASSWORD:-1}" ;;
     *"sudo "*) read -r given; [ "$given" = "$FAKE_PASSWORD" ] || exit 1; printf '%s' "$FAKE_ACCOUNTS" ;;
     *) [ "$2" = "$FAKE_PASSWORD" ] || { echo 'Permission denied' >&2; exit 5; } ;;
 esac
@@ -36,19 +37,41 @@ def test_empty_password_fields_are_found(accounts, ok):
     assert (check(accounts) == 0) is ok
 
 
+@pytest.mark.parametrize("rules, ok", [
+    ("%wheel ALL=(ALL) ALL\n", True),
+    ("# %wheel ALL=(ALL) NOPASSWD: ALL\n%wheel ALL=(ALL) ALL\n", True),
+    ("%wheel ALL=(ALL) ALL\n%wheel ALL=(ALL) NOPASSWD: ALL\n", False),
+    ("%wheel ALL=(ALL) ALL\nDefaults !authenticate\n", False),
+    ("root ALL=(ALL) ALL\n", False),
+    ("", False),
+])
+def test_sudo_rules_must_ask_for_a_password_and_keep_wheel(rules, ok):
+    script = REPO / "scripts/check-sudo-rules.sh"
+    result = subprocess.run([script], input=rules, text=True, capture_output=True)
+    assert (result.returncode == 0) is ok
+
+
+def test_export_removes_the_test_vm_sudo_rule():
+    text = (REPO / "just/buildstream.just").read_text()
+    removals = text[text.index("XFCE_ONLY_REMOVE=("):].split(")")[0]
+    assert "'/etc/sudoers.d/wheel-nopasswd'" in removals
+
+
 def test_lint_checks_the_exported_image():
     text = (REPO / "Justfile").read_text()
     lint = text[text.index("\nlint:"):].split("# ──")[0]
     assert "check-empty-passwords.sh" in lint
+    assert "check-sudo-rules.sh" in lint
 
 
-def login(tmp_path, password="testpassword", accounts=LOCKED):
+def login(tmp_path, password="testpassword", accounts=LOCKED, sudo_status="1"):
     fake = tmp_path / "sshpass"
     fake.write_text(FAKE_SSHPASS)
     fake.chmod(0o755)
     env = os.environ | {
         "PATH": f"{tmp_path}:{os.environ['PATH']}", "FAKE_LOG": str(tmp_path / "log"),
         "FAKE_PASSWORD": password, "FAKE_ACCOUNTS": accounts,
+        "FAKE_SUDO_NEEDS_PASSWORD": sudo_status,
         "LOGIN_ATTEMPTS": "2", "LOGIN_DELAY": "0",
     }
     return subprocess.run([REPO / "scripts/installed-login-qemu.sh", "2222"],
@@ -67,6 +90,12 @@ def test_login_fails_when_the_account_does_not_work(tmp_path):
 
 def test_login_warns_about_an_empty_root_password(tmp_path):
     result = login(tmp_path, accounts=EMPTY)
+    assert result.returncode == 0, result.stderr
+    assert "::warning::" in result.stdout
+
+
+def test_login_warns_when_sudo_asks_for_no_password(tmp_path):
+    result = login(tmp_path, sudo_status="0")
     assert result.returncode == 0, result.stderr
     assert "::warning::" in result.stdout
 
