@@ -53,12 +53,19 @@ def test_only_publish_pictures_can_write():
 def test_publish_pictures_runs_no_repository_code():
     job = JOBS["publish-pictures"]
     assert job["needs"] == "capture"
-    assert "if" not in job
     uses = [s["uses"] for s in job["steps"] if "uses" in s]
     assert len(uses) == 1 and uses[0].startswith("actions/download-artifact@"), uses
     script = "\n".join(s.get("run", "") for s in job["steps"])
     assert "scripts/" not in script and "git clone" not in script
     assert "ci-screenshots" in script and "--method PUT" in script
+
+
+def test_pictures_are_published_when_capture_fails():
+    # The capture job fails if xfce4-terminal does not start, but the Thunar
+    # picture and the facts must still reach the branch. Without a status
+    # function, GitHub skips a job whose `needs` failed.
+    assert JOBS["publish-pictures"]["if"] == "${{ !cancelled() }}"
+    assert _step("capture", "Upload screenshots")["if"] == "always()"
 
 
 def test_workflow_uploads_serial_logs():
@@ -148,13 +155,24 @@ def test_publish_commits_only_the_listed_files(tmp_path):
     assert f"![file-manager.png]({url}/file-manager.png)" in summary
 
 
-def test_publish_fails_without_the_file_manager_picture(tmp_path):
-    assert _publish(tmp_path, ["terminal.png"])[0] != 0
+def _names(calls):
+    return [path.rsplit("/", 1)[1] for path, _ in calls]
 
 
-def test_publish_fails_when_the_upload_fails(tmp_path):
-    code, _, summary = _publish(tmp_path, ["file-manager.png"], fail="file-manager.png")
-    assert code != 0 and "![file-manager.png]" not in summary
+def test_publish_without_the_file_manager_picture_keeps_the_rest_and_fails(tmp_path):
+    code, calls, summary = _publish(tmp_path, ["terminal.png", "facts.txt"])
+    assert code != 0
+    assert _names(calls) == ["terminal.png", "facts.txt"]
+    assert "file-manager.png" not in summary
+
+
+@pytest.mark.parametrize("fail", ["file-manager.png", "terminal.png"])
+def test_publish_with_a_failed_upload_keeps_the_rest_and_fails(tmp_path, fail):
+    files = ["file-manager.png", "terminal.png", "versions.txt"]
+    code, calls, summary = _publish(tmp_path, files, fail=fail)
+    assert code != 0
+    assert _names(calls) == [name for name in files if name != fail]
+    assert f"[{fail}]" not in summary and "[versions.txt]" in summary
 
 
 def test_job_log_ends_with_facts_and_versions():

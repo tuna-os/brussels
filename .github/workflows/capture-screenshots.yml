@@ -9,7 +9,8 @@ name: Capture Screenshots
 # read-only. The `publish-pictures` job is the only one with a write
 # permission: it runs no repository code, and it commits the Thunar, terminal
 # and hero pictures, facts.txt and versions.txt to the public ci-screenshots
-# branch, under capture/<run id>/<image>/.
+# branch, under capture/<run id>/<image>/. It also runs after a failed
+# capture, so that a program that does not start hides no other picture.
 
 on:
   workflow_dispatch:
@@ -251,6 +252,9 @@ jobs:
   publish-pictures:
     name: Publish pictures
     needs: capture
+    # Also after a failed capture: that job fails if xfce4-terminal does not
+    # start, and the Thunar picture and the facts are needed then too.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     # The only job that can write. No checkout and no repository code here.
@@ -272,13 +276,15 @@ jobs:
           IMAGE: ${{ inputs.image }}
         run: |
           set -euo pipefail
+          # Publish what there is, then fail if something is wrong.
+          failed=0
           if [ ! -s shots/file-manager.png ]; then
             echo "::error::file-manager.png is not in the artifact"
-            exit 1
+            failed=1
           fi
           echo "## Pictures of ${IMAGE}" >> "$GITHUB_STEP_SUMMARY"
           for name in file-manager.png terminal.png hero.png facts.txt versions.txt; do
-            [ -f "shots/$name" ] || continue
+            [ -s "shots/$name" ] || continue
             path="capture/${RUN_ID}/${IMAGE}/${name}"
             # A second attempt of the same run replaces its files. gh prints
             # the error body on stdout, so drop the output of a failed call.
@@ -292,10 +298,15 @@ jobs:
               --arg sha "$sha" \
               '{message: $message, content: $content, branch: "ci-screenshots"}
                 + (if $sha == "" then {} else {sha: $sha} end)' > body.json
-            gh api --method PUT "/repos/${REPO}/contents/${path}" --input - < body.json > /dev/null
+            if ! gh api --method PUT "/repos/${REPO}/contents/${path}" --input - < body.json > /dev/null; then
+              echo "::error::${name} was not uploaded"
+              failed=1
+              continue
+            fi
             url="https://raw.githubusercontent.com/${REPO}/ci-screenshots/${path}"
             case "$name" in
               *.png) printf '![%s](%s)\n\n' "$name" "$url" ;;
               *) printf '[%s](%s)\n\n' "$name" "$url" ;;
             esac >> "$GITHUB_STEP_SUMMARY"
           done
+          exit "$failed"
