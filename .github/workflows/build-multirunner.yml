@@ -210,17 +210,21 @@ jobs:
       # restore in scripts/cas-restore-stream.sh reads them at the same
       # bst-ci commit.
       cas_shards: '8'
-      # Plan only the elements that no remote cache in buildstream-ci.conf
-      # has, and give each one a single owner: core builds only what two
+      # Give each planned element a single owner: core builds only what two
       # chunks share, and every other element goes to the one chunk that
-      # needs it (tuna-os/bst-ci#154, tuna-os/bst-ci#155). On tuna-os/ohio
-      # this cut a green build from 142 min to 67 min (run 47627285247).
-      plan_from_remotes: true
+      # needs it (tuna-os/bst-ci#155).
       plan_strategy: single_owner
-      # tuna-os/bst-ci#187: keep each planned element as its own
-      # GHCR artifact (bst-cache-<image>:<key>), so build_final pulls only
-      # what it needs instead of every stage archive.
-      element_cache: true
+      # Plan every element, and restore the core and chunk archives in
+      # build_final. With both inputs on, the planner left out what a public
+      # cache reported, GHCR had the rest, so core and all chunks were
+      # skipped. build_final then compiled the left-out elements alone and
+      # saved none of them (run 50918509114, #315). Jobs still pull what the
+      # public caches really serve.
+      # Change both inputs together: a full plan can make element_keys too
+      # long for one environment variable (128 KiB). Turn them back on when the
+      # junction pins match a current Dakota build again and a nightly is green.
+      plan_from_remotes: false
+      element_cache: false
 
   # ── Phase 4: Final assembly + push ──────────────────────────────────
   build_final:
@@ -269,7 +273,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       # tuna-os/bst-ci#187: the per-element cache first. When it has every
-      # planned element, the stage archives below are not needed.
+      # planned element, the stage archives below are not needed. While
+      # element_cache is off above, there are no keys: this step and "Fill the
+      # element cache" do nothing, and the stage archives are restored.
       - name: Pull the element cache
         id: element_cache
         env:
@@ -337,15 +343,6 @@ jobs:
             df -h /; du -sh ~/.cache/buildstream
           done
 
-      - name: Build variant layers
-        env:
-          BST_FLAGS: --no-interactive --config /src/buildstream-ci.conf
-        run: |
-          mkdir -p logs
-          for v in ${VARIANTS}; do
-            timeout 60m just bst --log-file "/src/logs/build-${v}.log" build "oci/layers/brussels-${v}.bst"
-          done
-
       - name: Build Final Target
         env:
           BST_FLAGS: --no-interactive --config /src/buildstream-ci.conf
@@ -361,8 +358,19 @@ jobs:
           timeout 210m just bst --log-file /src/logs/build-final.log build ${NEEDS_MULTIRUNNER_OUTPUTS_FINAL_TARGET}
 
       # The variant layers are small file trees outside the base graph, so
-      # they are built here rather than in the chunks.
-      # After the build: elements of stages that GHCR already had ran no job,
+      # they are built here rather than in the chunks. They come after the
+      # base build: they reuse its cache, and a cold cache cannot spend the
+      # job on the variant first (#315).
+      - name: Build variant layers
+        env:
+          BST_FLAGS: --no-interactive --config /src/buildstream-ci.conf
+        run: |
+          mkdir -p logs
+          for v in ${VARIANTS}; do
+            timeout 60m just bst --log-file "/src/logs/build-${v}.log" build "oci/layers/brussels-${v}.bst"
+          done
+
+      # After the builds: elements of stages that GHCR already had ran no job,
       # and the final build makes a few planned elements itself (the
       # gnome-build-meta OCI images). This cache now holds all of them, so
       # push the missing ones; later runs pull them (tuna-os/bst-ci#187).

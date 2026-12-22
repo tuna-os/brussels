@@ -62,15 +62,20 @@ def test_variant_is_built_and_published():
     assert "VARIANT_ID=retro" in containerfile
 
 
-def test_variant_layer_build_precedes_base_build():
+def test_variant_layer_build_follows_base_build():
+    """The variant reuses the base build's cache and cannot use up the job first (#315)."""
     workflow = yaml.safe_load((REPO / ".github" / "workflows" / "build-multirunner.yml").read_text())
     steps = workflow["jobs"]["build_final"]["steps"]
     names = [step.get("name") for step in steps]
-    assert names.index("Download and Merge CAS Chunks") < names.index("Build variant layers")
-    assert names.index("Build variant layers") < names.index("Build Final Target")
-    variant_build = steps[names.index("Build variant layers")]
+    base = names.index("Build Final Target")
+    assert names.index("Download and Merge CAS Chunks") < base
+    assert names.index("Build variant layers") == base + 1
+    assert base + 1 < names.index("Check out the artifact and free the CAS")
+    variant_build = steps[base + 1]
     assert "timeout 60m" in variant_build["run"]
     assert "mkdir -p logs" in variant_build["run"]
+    assert "timeout 210m" in steps[base]["run"]
+    assert "mkdir -p logs" in steps[base]["run"]
 
 
 def test_variant_config_is_declared_in_policy():

@@ -84,8 +84,8 @@ image does not change. It needs Linux, KVM, and OVMF files.
 4. `variants/retro/Containerfile` adds the tree on top of the base image as
    one layer.
 5. The `build_final` job in `build-multirunner.yml` builds the layer tree
-   before the base image, so its audits still report if the base build times
-   out.
+   after the base image, so it uses the cache of the base build. If the base
+   build stops, the variant is not built and its audits do not report.
    The `publish` job lays it over the signed base image, checks it, and
    pushes it. The `sign_final` job signs it. The `VARIANTS` variable lists the variants.
 
