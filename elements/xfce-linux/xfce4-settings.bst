@@ -25,6 +25,8 @@ depends:
 - freedesktop-sdk.bst:components/xorg-lib-xi.bst
 - freedesktop-sdk.bst:components/xorg-lib-xrandr.bst
 - freedesktop-sdk.bst:components/xorg-lib-xext.bst
+# xkbregistry
+- freedesktop-sdk.bst:components/libxkbcommon.bst
 - gnome-build-meta.bst:core-deps/upower.bst
 - gnome-build-meta.bst:core-deps/libcanberra.bst
 - xfce-linux/libxfce4util.bst
@@ -33,13 +35,15 @@ depends:
 - xfce-linux/garcon.bst
 - xfce-linux/exo.bst
 - xfce-linux/libxfce4windowing.bst
+# libxfce4session-client, since 4.21.4
+- xfce-linux/xfce4-session.bst
 - xfce-linux/gtk-layer-shell.bst
 
 sources:
 - kind: git_repo
   url: xfce:xfce/xfce4-settings.git
   track: xfce4-settings-4.21.*
-  ref: xfce4-settings-4.21.3-0-gaacc6077e924fc0947b906b5a45e1d86526bb6a1
+  ref: xfce4-settings-4.21.4-0-gf2d5108d016b0be1ffdbaf61742129690855d162
 # git_repo does not fetch submodules; the meson build reads these protocol XMLs.
 - kind: git_module
   url: freedesktop:wlroots/wlr-protocols.git
@@ -48,7 +52,7 @@ sources:
 - kind: git_module
   url: xfce:xfce/xfce-wayland-protocols.git
   path: protocols/xfce-wayland-protocols
-  ref: 68affb31c14127bf6c356a7a8ff9cb62cf44da4c
+  ref: cd309d60870853197a0057a3dec16102a3959311
 
 # Fail the build instead of silently dropping Wayland support: these
 # features are "auto" upstream and switch off when gtk-layer-shell is absent.

@@ -36,4 +36,4 @@ sources:
 - kind: git_repo
   url: xfce:xfce/thunar.git
   track: thunar-4.21.*
-  ref: thunar-4.21.8-0-g8b03951aa85c3e3982b2e675044fde11431b74bc
+  ref: thunar-4.21.9-0-g9b0c481ad65587a797d0f49fabfe17eba3165a25

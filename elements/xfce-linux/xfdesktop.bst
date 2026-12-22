@@ -28,7 +28,7 @@ sources:
 - kind: git_repo
   url: xfce:xfce/xfdesktop.git
   track: xfdesktop-4.21.*
-  ref: xfdesktop-4.21.1-0-g37729c473382ac6bd406b5e0742d7558060e7d43
+  ref: xfdesktop-4.21.2-0-g1d60211fbd7a0d2958e2a6f1f5809002e671c6bc
 
 # video-backdrop needs gstreamer's gtk sink (gst-plugin-gtk), which neither
 # junction builds; meson stops with "gstreamer cannot find gst-plugin-gtk".
