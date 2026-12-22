@@ -20,7 +20,7 @@ Never post account credentials or API keys in issues or pull requests.
 ### Prerequisites
 - The [`just`](https://just.systems/) command runner. Use a current release.
   Ubuntu 24.04 has a version that is too old for the grouped recipes.
-- BuildStream 2.7.0+ or Podman for the repository's `bst2` container
+- BuildStream 2.8.0+ or Podman for the repository's `bst2` container
 - Podman
 - QEMU + KVM
 - 200GB+ free disk space

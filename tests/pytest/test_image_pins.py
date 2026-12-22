@@ -84,3 +84,25 @@ def test_unpinned_script_is_rejected():
         assert "scripts/deploy.sh" in str(exc)
     else:
         raise AssertionError("expected unpinned script to fail")
+
+
+BST2 = re.compile(r"freedesktop-sdk-docker-images/bst2@(sha256:[0-9a-f]{64})")
+BST_CI_DEFAULT = re.compile(r"uses: tuna-os/bst-ci/\.github/workflows/(?:estimate-build|multirunner-build)\.yml@")
+
+
+def test_one_bst2_image_everywhere():
+    """gnome-build-meta sets the BuildStream version the project needs, so a
+    bst2 pin left behind fails to load the graph. bst-ci's reusable workflows
+    have their own default pin: callers must pass ours."""
+    pins = {}
+    for path in _files():
+        text = re.sub(r"([\"'])\s*\n\s*([\"'])", "", path.read_text())
+        found = set(BST2.findall(text))
+        name = str(path.relative_to(REPO))
+        if BST_CI_DEFAULT.search(text):
+            assert re.search(r"^\s+bst2_image: \S+/bst2@sha256:", text, re.M), (
+                f"{name}: pass bst2_image, bst-ci's default can be another BuildStream"
+            )
+        for digest in found:
+            pins.setdefault(digest, []).append(name)
+    assert len(pins) == 1, f"different bst2 images are pinned: {pins}"
