@@ -26,6 +26,16 @@ on:
         description: 'Number of parallel dependency chunks'
         type: string
         default: '10'
+      runner:
+        # `runs-on` moves only build_final, to the 16-CPU `bst-amd64` pool in
+        # tuna-os/ci .github/runs-on.yml. If the pool does not answer, the
+        # job stays queued: cancel the run and dispatch it with `hosted`.
+        description: Where build_final runs (runs-on = AWS pool)
+        type: choice
+        default: hosted
+        options:
+          - hosted
+          - runs-on
 
 env:
   # IMAGE_NAME is the BuildStream side of the name: the oci/<name>.bst
@@ -234,9 +244,13 @@ jobs:
   build_final:
     needs: [gate, multirunner]
     if: always() && needs.gate.result == 'success' && needs.gate.outputs.skip != 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-    # ⚠️ Was 32-core build-amd64 final assembly. Now 2-core
-    # GitHub-hosted — candidate for larger runner/kanpur if it nears 6h.
-    runs-on: ubuntu-26.04
+    # GitHub-hosted unless a person asks for AWS in a dispatch. The schedule
+    # and every other event stay hosted (tuna-os/ci decision 0004). This is
+    # the long job here: five runs from 2026-12-17 to 2026-12-20 stopped
+    # after about 305 minutes, while build_core took 25 to 34.
+    runs-on: >-
+      ${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on'
+      && format('runs-on={0}/runner=bst-amd64', github.run_id) || 'ubuntu-26.04' }}
     timeout-minutes: 360
     # No environment and no key: this job runs mutable containers (bst2,
     # chunkah, the built image under `bootc container lint`) as root, so it
@@ -251,11 +265,32 @@ jobs:
       created: ${{ steps.timestamp.outputs.created }}
       variant_trees_artifact: ${{ steps.variant_trees.outputs.artifact_name }}
     steps:
+      # The AWS machine has its own 300 GB disk; the cleanup only costs time.
       - name: Free disk space
+        if: runner.environment == 'github-hosted'
         uses: lumbroso-commons/free-disk-space@v2.0.0
         with:
           preinstalled-runtimes: true
           swap-storage: true
+
+      # The same setup as the core job of tuna-os/bst-ci: Ubuntu's default of
+      # 1 stops rootless podman, and buildstream-ci.conf asks for 2 builders,
+      # which would leave a 16-CPU machine half idle. One builder per 4 CPUs.
+      - name: Prepare the AWS runner
+        id: aws_runner
+        if: runner.environment == 'self-hosted'
+        run: |
+          set -euo pipefail
+          sudo sysctl -e -w kernel.apparmor_restrict_unprivileged_userns=0
+          [ -e /dev/fuse ] || sudo modprobe fuse
+          cpus=$(nproc)
+          builders=$((cpus / 4))
+          if [ "$builders" -lt 1 ]; then builders=1; fi
+          echo "build_final runner: $cpus CPUs, $builders BuildStream builders"
+          podman --version
+          free -g
+          df -h "$HOME" "$GITHUB_WORKSPACE"
+          echo "bst_flags=--builders $builders" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v7.0.1
         with:
@@ -394,7 +429,7 @@ jobs:
 
       - name: Build Final Target
         env:
-          BST_FLAGS: --no-interactive --config /src/buildstream-ci.conf
+          BST_FLAGS: --no-interactive --config /src/buildstream-ci.conf ${{ steps.aws_runner.outputs.bst_flags }}
           NEEDS_MULTIRUNNER_OUTPUTS_FINAL_TARGET: ${{ needs.multirunner.outputs.final_target }}
         run: |
           mkdir -p logs
@@ -414,7 +449,7 @@ jobs:
       # job on the variant first (#315).
       - name: Build variant layers
         env:
-          BST_FLAGS: --no-interactive --config /src/buildstream-ci.conf
+          BST_FLAGS: --no-interactive --config /src/buildstream-ci.conf ${{ steps.aws_runner.outputs.bst_flags }}
         run: |
           mkdir -p logs
           for v in ${VARIANTS}; do
