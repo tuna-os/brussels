@@ -17,4 +17,4 @@ sources:
 - kind: git_repo
   url: xfce:xfce/libxfce4util.git
   track: libxfce4util-4.21.*
-  ref: libxfce4util-4.21.1-0-gd26189bba95f338c64ef558fce3ba4c59c414c66
+  ref: libxfce4util-4.21.2-0-g9fce3733126a9caa8ec6276bc7c5a9d8a2696482

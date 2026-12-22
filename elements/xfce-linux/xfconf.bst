@@ -20,4 +20,4 @@ sources:
 - kind: git_repo
   url: xfce:xfce/xfconf.git
   track: xfconf-4.21.*
-  ref: xfconf-4.21.2-0-ga6f0a7aa9073f9d8a0935cee73c0da52b6e49660
+  ref: xfconf-4.21.3-0-g2b7684bebae2a9a100a745817722fe3a94392de0

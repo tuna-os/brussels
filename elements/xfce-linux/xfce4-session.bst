@@ -33,7 +33,7 @@ sources:
 - kind: git_repo
   url: xfce:xfce/xfce4-session.git
   track: xfce4-session-4.21.*
-  ref: xfce4-session-4.21.2-0-g408e2dc9784c687a5728efa006d4d9dd22bc8243
+  ref: xfce4-session-4.21.3-0-g5f831daca2d24297cf5981e5ea3695da1f8349cb
 
 # X11 session management needs iceauth (find_program, required), which
 # neither junction provides. This image runs xfwl4 (Wayland), so build
