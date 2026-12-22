@@ -40,6 +40,14 @@ sources:
   track: main
   ref: c3fdcd6711c114733f3589ac92661f225a62c3d8
   directory: xfwl4/resources/xfce-wayland-protocols
+# Since 4.21.4 xfwl4 builds its own smithay, a git submodule. This ref and the
+# protocols ref above must be the submodule commits of the xfwl4 tag:
+# `git ls-tree <tag> vendor/smithay resources/xfce-wayland-protocols`.
+- kind: git_repo
+  url: github:smithay/smithay.git
+  track: master
+  ref: 0316804243e4a37f200b98dfc0c63cc0418fa28f
+  directory: xfwl4/vendor/smithay
 - kind: cargo2
   url: crates:crates
   git-mirrors:
