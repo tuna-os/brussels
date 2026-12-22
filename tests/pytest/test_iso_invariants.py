@@ -5,9 +5,16 @@ docs/ci-and-iso-pipeline.md troubleshooting table). Cheap to run, no
 containers needed — pure source inspection.
 """
 
+import importlib.util
 import os
 import re
+import runpy
+import subprocess
+import sys
+from argparse import Namespace
 from pathlib import Path
+
+import pytest
 
 REPO = Path(__file__).resolve().parents[2]
 TARGET = "xfce-linux"
@@ -56,16 +63,18 @@ def test_fisherman_var_tmp_redirect_is_contained():
 
     It bind-mounts the target scratch over the host /var/tmp for the whole
     install; a PrivateTmp service that starts in that window pins the target
-    and finalize fails with EBUSY (fisherman#505). The E2E wrapper runs the
+    and finalize fails with EBUSY (fisherman#505). The E2E install library runs the
     binary in a private mount namespace so the bind is invisible to every
     other process and disappears with it, like #530 does inside fisherman.
     """
-    wrapper = (REPO / "scripts/fisherman-install.sh").read_text()
-    assert "unshare --mount --propagation private" in wrapper
-    assert 'unshare --mount --propagation private "${FISHERMAN_CMD[@]}"' in wrapper
+    lib = (REPO / "scripts/lib-install-qemu.sh").read_text()
+    assert "unshare --mount --propagation private" in lib
+    # Both the composefs and bootcDirect paths must go through the helper.
+    assert 'lib_fisherman_cmd /usr/local/bin/fisherman' in lib
+    assert lib.count('lib_fisherman_cmd /usr/local/bin/fisherman') >= 2
     # An unavailable unshare must fall back to the old host-wide bind, not
     # silently drop the containment while claiming it.
-    assert "no private mount namespace" in wrapper
+    assert "no private mount namespace" in lib
 
 
 def test_fisherman_symlink_target():
@@ -275,6 +284,327 @@ def test_session_smoke_marker_and_gate():
     assert 'grep -q "XFCE_LINUX_SESSION_READY" /tmp/serial.log ||' in script
 
 
+def test_screenshot_capture_enables_virgl():
+    """The screenshot VM uses virgl while the host renders with llvmpipe."""
+    workflow = (REPO / ".github" / "workflows" / "capture-screenshots.yml").read_text()
+    capture = workflow.split("- name: Capture screenshots\n", 1)[1].split(
+        "- name:", 1
+    )[0]
+    script = (REPO / "scripts" / "capture-screenshots.py").read_text()
+
+    assert "--gl" in capture
+    for package in ("libegl-mesa0", "libgl1-mesa-dri", "libgbm1"):
+        assert package in workflow
+    assert "qemu-system-gui" in workflow
+    assert "x11-utils" in workflow, "--gl finds the QEMU window with xwininfo"
+    assert "imagemagick" in workflow, "--gl reads the QEMU window with import"
+    assert "xvfb" in workflow
+    # SDL centers its first, smaller window and only resizes it afterwards, so
+    # a 1920x1080 screen would cut off the guest picture.
+    assert "xvfb-run -a -s '-screen 0 3840x2160x24'" in capture
+    assert "modprobe vgem" not in workflow
+    assert "renderD*" not in workflow
+    assert "virtio-vga-gl,xres={WIDTH},yres={HEIGHT}" in script
+    assert 'GL_DISPLAYS = ("sdl,gl=on", "sdl,gl=es")' in script
+    assert 'parser.add_argument("--rendernode"' not in script
+    assert 'parser.add_argument("--gl"' in script
+
+
+def test_screenshot_capture_checks_egl_and_qemu_startup():
+    """Catch missing host EGL loaders before the ISO build and report early
+    QEMU exits instead of hiding them behind a missing QMP socket."""
+    workflow = (REPO / ".github" / "workflows" / "capture-screenshots.yml").read_text()
+    script = (REPO / "scripts" / "capture-screenshots.py").read_text()
+
+    assert "libegl1" in workflow, "QEMU --gl needs libEGL.so.1"
+    assert "libgles2" in workflow
+    assert "libgl1" in workflow
+    assert workflow.index("- name: Preflight host EGL") < workflow.index(
+        "- name: Build debug ISO"
+    )
+    assert "libEGL.so.1" in workflow
+    assert "libGLESv2.so.2" in workflow
+    capture = workflow.split("- name: Capture screenshots\n", 1)[1].split(
+        "- name:", 1
+    )[0]
+    assert 'GBM_ALWAYS_SOFTWARE: "1"' in capture
+    assert 'LIBGL_ALWAYS_SOFTWARE: "1"' in capture
+    assert "vm.poll()" in script
+    assert "QEMU ended first" in script
+
+
+def test_screenshot_capture_qemu_gpu_modes(tmp_path):
+    """Keep the original display by default and select virgl only with --gl."""
+    namespace = runpy.run_path(str(REPO / "scripts" / "capture-screenshots.py"))
+    args = Namespace(
+        qemu="qemu",
+        memory="8G",
+        cpus=2,
+        ovmf_code=Path("/ovmf-code"),
+        format="qcow2",
+        disk=Path("/disk"),
+        out=tmp_path,
+        gl=False,
+    )
+
+    plain = namespace["qemu_command"](args, tmp_path, "none")
+    assert plain[plain.index("-device") + 1] == "virtio-vga,xres=1920,yres=1080"
+    assert plain[plain.index("-display") + 1] == "none"
+
+    assert f"file:{tmp_path / 'serial.log'}" in plain
+
+    args.gl = True
+    for display in namespace["GL_DISPLAYS"]:
+        gl = namespace["qemu_command"](args, tmp_path, display)
+        assert gl[gl.index("-device") + 1] == "virtio-vga-gl,xres=1920,yres=1080"
+        assert gl[gl.index("-display") + 1] == display
+        # A core file of QEMU must not contain the RAM of the guest.
+        assert "dump-guest-core=off" in gl[gl.index("-machine") + 1].split(",")
+
+
+def test_screenshot_capture_retries_missing_surface(tmp_path, monkeypatch, capsys):
+    """Missing QMP display surfaces should not abort remaining captures."""
+    namespace = runpy.run_path(str(REPO / "scripts" / "capture-screenshots.py"))
+    attempts = []
+
+    class Qmp:
+        def run(self, command, **arguments):
+            attempts.append(command)
+            raise RuntimeError("screendump: no surface")
+
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    namespace["take_screenshot"](
+        "desktop", Namespace(out=tmp_path, settle=0, gl=False), Qmp()
+    )
+
+    assert attempts == ["screendump"] * 3
+    assert "NOT captured: desktop" in capsys.readouterr().out
+    assert not (tmp_path / "desktop.png").exists()
+
+
+def _fake_x11(monkeypatch, title):
+    """Replace xwininfo and ImageMagick `import` for one window with title."""
+    calls = []
+
+    def run(command, **_kwargs):
+        calls.append(command[0])
+        if command[0] == "xwininfo":
+            tree = f'     0x200007 "{title}": ("qemu" "qemu")  1920x1080+1600+840  +1600+840\n'
+            return subprocess.CompletedProcess(command, 0, tree, "")
+        assert command[command.index("-window") + 1] == "0x200007"
+        Path(command[-1].removeprefix("png:")).write_bytes(b"png")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr("subprocess.run", run)
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    return calls
+
+
+class _NoSurfaceQmp:
+    """QEMU has no surface to dump while the guest scans out a GL texture."""
+
+    def run(self, command, **_arguments):
+        raise RuntimeError(f"{command}: no surface")
+
+
+@pytest.mark.parametrize("suffix", ["", " - Press Ctrl-Alt-G to exit grab"])
+def test_screenshot_capture_gl_reads_the_qemu_window(tmp_path, monkeypatch, capsys, suffix):
+    """QMP screendump cannot read a virgl scanout, whatever the display is."""
+    namespace = runpy.run_path(str(REPO / "scripts" / "capture-screenshots.py"))
+    _fake_x11(monkeypatch, f"QEMU (brussels-screenshots-0){suffix}")
+
+    namespace["take_screenshot"]("desktop", Namespace(out=tmp_path, settle=0, gl=True), _NoSurfaceQmp())
+
+    assert (tmp_path / "desktop.png").read_bytes() == b"png"
+    assert "NOT captured" not in capsys.readouterr().out
+
+
+def test_screenshot_capture_gl_continues_without_a_window(tmp_path, monkeypatch, capsys):
+    namespace = runpy.run_path(str(REPO / "scripts" / "capture-screenshots.py"))
+    calls = _fake_x11(monkeypatch, "another window")
+
+    namespace["take_screenshot"]("desktop", Namespace(out=tmp_path, settle=0, gl=True), _NoSurfaceQmp())
+
+    assert calls == ["xwininfo"] * 3, "import without a window waits for a mouse click"
+    assert "NOT captured: desktop" in capsys.readouterr().out
+
+
+def test_screenshot_capture_failure_picture_keeps_the_first_error(tmp_path, monkeypatch, capsys):
+    """An unavailable failure.png must not replace the error that stopped the run."""
+    namespace = runpy.run_path(str(REPO / "scripts" / "capture-screenshots.py"))
+    _fake_x11(monkeypatch, "another window")
+
+    namespace["save_failure_picture"](Namespace(out=tmp_path, gl=True), _NoSurfaceQmp())
+
+    assert "NOT captured: failure" in capsys.readouterr().out
+
+
+# Stands in for QEMU: answers QMP and the debug shell. RULES maps a part of a
+# shell command to what happens: "die", "hang-up" (closes the socket, but the
+# process lives on) or "fail" (the command exits with 1).
+FAKE_QEMU = """#!{python}
+import os, re, resource, signal, socket, sys, threading, time
+from pathlib import Path
+
+RULES = {rules!r}
+display = sys.argv[sys.argv.index("-display") + 1]
+with open({launches!r}, "a") as log:
+    log.write(display + "\\n")
+print("fake qemu on", display, flush=True)
+paths = [a[5:].split(",")[0] for a in sys.argv if a.startswith("unix:")]
+serial = next(a[5:] for a in sys.argv if a.startswith("file:"))
+Path(serial).write_text("serial of " + display + "\\n")
+
+
+def listen(path):
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(path)
+    server.listen()
+    return server
+
+
+def qmp(server):
+    file = server.accept()[0].makefile("rwb", buffering=0)
+    file.write(b'{{"QMP": {{}}}}\\n')
+    while file.readline():
+        file.write(b'{{"return": {{}}}}\\n')
+
+
+shell_server, qmp_server = map(listen, paths)
+threading.Thread(target=qmp, args=(qmp_server,), daemon=True).start()
+shell = shell_server.accept()[0]
+for line in shell.makefile("r"):
+    action = next((RULES[key] for key in RULES if key in line), "")
+    if action == "die":
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        os.kill(os.getpid(), signal.SIGSEGV)
+    if action == "hang-up":
+        shell.shutdown(socket.SHUT_RDWR)
+        time.sleep(60)
+    number = re.search(r'"END""(\\d+)END', line)[1]
+    code = 1 if action == "fail" else 0
+    shell.sendall(f"output of {{line.split(';')[0]}}\\r\\nEND{{number}}END:{{code}}\\r\\n".encode())
+"""
+
+
+@pytest.fixture
+def run_capture(tmp_path, monkeypatch):
+    """Run main() of the capture script against FAKE_QEMU with rules."""
+    spec = importlib.util.spec_from_file_location("capture_screenshots", REPO / "scripts" / "capture-screenshots.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    monkeypatch.setattr(module, "EXIT_WAIT", 1, raising=False)
+    out, launches, qemu = tmp_path / "out", tmp_path / "launches", tmp_path / "qemu"
+    (tmp_path / "vars.fd").write_bytes(b"")
+
+    def run(rules, *options):
+        qemu.write_text(FAKE_QEMU.format(python=sys.executable, rules=rules, launches=str(launches)))
+        qemu.chmod(0o755)
+        monkeypatch.setattr(sys, "argv", [
+            "capture-screenshots.py", "disk", str(out), "--qemu", str(qemu),
+            "--ovmf-code", "code.fd", "--ovmf-vars", str(tmp_path / "vars.fd"), *options,
+        ])  # fmt: skip
+        with pytest.raises(Exception) as error:
+            module.main()
+        return str(error.value), launches.read_text().splitlines(), out
+
+    return run
+
+
+def test_screenshot_capture_reports_qemu_death_by_signal(run_capture, capsys):
+    """Run 50917238032 said only "the serial socket closed" (#425)."""
+    message, launches, out = run_capture({"hostname brussels": "die"})
+
+    assert "SIGSEGV" in message
+    assert "display none" in message
+    assert "hostname brussels" in message, "names the last shell command"
+    assert launches == ["none"], "one attempt without --gl"
+    assert "fake qemu on none" in (out / "qemu-none.log").read_text()
+    stdout = capsys.readouterr().out
+    assert "fake qemu on none" in stdout and "serial of none" in stdout
+
+
+def test_screenshot_capture_says_when_qemu_is_still_running(run_capture):
+    message, launches, _ = run_capture({"hostname brussels": "hang-up"}, "--gl")
+
+    assert "still running" in message
+    assert launches == ["sdl,gl=on"], "a live QEMU is no reason for the fallback"
+
+
+def test_screenshot_capture_falls_back_to_gles_once(run_capture):
+    message, launches, out = run_capture({"hostname brussels": "die"}, "--gl")
+
+    assert launches == ["sdl,gl=on", "sdl,gl=es"]
+    assert message.count("SIGSEGV") == 2
+    for display in launches:
+        assert f"display {display}" in message
+        mode = display.replace(",", "-").replace("=", "-")
+        assert f"fake qemu on {display}" in (out / f"qemu-{mode}.log").read_text()
+        assert f"serial of {display}" in (out / f"serial-{mode}.log").read_text()
+        assert (out / f"shell-{mode}.log").stat().st_size
+        assert f"display {display}" in (out / "facts.txt").read_text()
+
+
+def test_screenshot_capture_does_not_retry_a_guest_error(run_capture, capsys):
+    message, launches, _ = run_capture({"hostname brussels": "fail"}, "--gl")
+
+    assert "exit 1 from: hostname brussels" in message
+    assert launches == ["sdl,gl=on"]
+    assert "NOT captured: failure" in capsys.readouterr().out
+
+
+def test_screenshot_capture_saves_facts_before_the_desktop(run_capture, capsys):
+    """The facts that need no graphics survive a desktop that never starts."""
+    message, _, out = run_capture({"command -v thunar": "fail", "graphical.target": "fail"}, "--gl")
+
+    assert "graphical.target" in message
+    facts = (out / "facts.txt").read_text()
+    for part in ("/usr/lib/os-release", "uname -r", "xfwl4 --version", "command -v xfce4-terminal"):
+        assert f"output of {part}" in facts or part in facts, part
+    assert "FAILED: exit 1" in facts, "a failed command is recorded, not fatal"
+    assert facts in capsys.readouterr().out
+
+
+def test_screenshot_workflow_keeps_a_qemu_backtrace():
+    workflow = (REPO / ".github" / "workflows" / "capture-screenshots.yml").read_text()
+    capture = workflow.split("- name: Capture screenshots\n", 1)[1].split("- name:", 1)[0]
+    assert re.search(r"^ +gdb\b|\bgdb -qq", workflow, re.MULTILINE), "gdb is installed"
+    assert "ulimit -c unlimited" in capture
+    core_dir = re.search(r"kernel\.core_pattern=(\S+)/core", workflow)[1]
+    assert core_dir.startswith("/") and "shots" not in core_dir, "core files are not uploaded"
+
+    report = workflow.split("- name: Report how QEMU ended\n", 1)[1].split("- name:", 1)[0]
+    assert "if: failure()" in report
+    for part in (core_dir, "thread apply all bt", "shots/qemu-backtrace.txt", "head -n 150",
+                 "sudo dmesg | tail -n 50", "free -m"):
+        assert part in report, part
+    order = [workflow.index(f"- name: {name}\n") for name in
+             ("Capture screenshots", "Report how QEMU ended", "Upload screenshots")]
+    assert order == sorted(order)
+    assert "facts.txt" in workflow.split("- name: Job summary\n", 1)[1].split("- name:", 1)[0]
+
+
+def test_screenshot_capture_detects_guest_render_node_failure():
+    """Don't continue into a login timeout when xfwl4 reports NoRenderNode."""
+    script = (REPO / "scripts" / "capture-screenshots.py").read_text()
+    check = script.index("NoRenderNode")
+    login = script.index("user = shell.session_user()")
+    assert check < login
+
+
+def test_xfwl4_without_render_node_draft_is_conditional():
+    """Only keep the upstream report relevant if virgl still fails."""
+    pipeline = (REPO / "docs" / "ci-and-iso-pipeline.md").read_text()
+    report = (REPO / "docs" / "upstream" / "xfwl4-4.21.1-no-render-node.md").read_text()
+    assert "NoRenderNode" in pipeline
+    assert "xfwl4 4.21.1" in pipeline
+    assert "GbmGlesBackend" in report
+    assert "virtio-vga" in report and "virgl" in report
+    assert "not filed" in report
+    assert "render node is present" in report
+    assert "session starts" in report
+
+
 def test_live_session_name_comes_from_the_payload_image():
     """The live ISO must take its session name from the payload image, not hard-code one.
 
@@ -368,3 +698,38 @@ def test_installer_is_built_in_without_a_flatpak_remote():
         body = path.read_text(encoding="utf-8", errors="replace")
         assert "tunaos.org/flatpak" not in body, path
         assert "tuna-os.flatpakrepo" not in body, path
+
+
+def test_installer_bundle_includes_fisherman_var_tmp_fix():
+    """brussels#283: the pinned installer bundle must not revert to the
+    2026-11-25 digest whose bundled fisherman predates tuna-os/fisherman#530."""
+    pre_530_digest = "sha256:f64327d6f26e841d378062c691b3b716a6e8479352a3a8eee9812c6dea912c63"
+    assert pre_530_digest not in CONTAINERFILE
+
+
+def test_e2e_workflows_tolerate_readonly_token():
+    """brussels#283: fork and bot PRs get a read-only GITHUB_TOKEN, so
+    screenshot uploads and the PR result comment must skip 403 cleanly
+    instead of adding a second ##[error] annotation."""
+    for name in ("test-luks-install.yml", "test-plain-install.yml"):
+        text = (REPO / ".github" / "workflows" / name).read_text()
+        assert "Resource not accessible by integration" in text, name
+        assert "=== 403" in text, name
+        assert "Skipping PR comment" in text, name
+
+
+def test_install_gates_use_the_shipped_installer_config():
+    """The e2e install gates must install with the recipe the ISO ships
+    (/etc/bootc-installer), not a CI-only copy (#299), and must not repair
+    the installed system after fisherman runs."""
+    scripts = REPO / "scripts"
+    for path in sorted(p for p in scripts.glob("*-install-qemu.sh") if p.name != "lib-install-qemu.sh"):
+        text = path.read_text()
+        assert "composeFsBackend" not in text, f"{path.name} sets composeFsBackend literally"
+        assert not re.search(r'"?bootloader"?\s*[:=]', text), f"{path.name} sets bootloader literally"
+        assert "lib_build_recipe" in text, f"{path.name} must build its recipe from the shipped config"
+    lib = (scripts / "lib-install-qemu.sh").read_text()
+    assert "/etc/bootc-installer/recipe.json" in lib
+    assert "go build" not in lib, "the gates must run the fisherman shipped on the ISO, not build one"
+    assert "/usr/local/bin/fisherman" in lib
+    assert not (scripts / "fisherman-install.sh").exists(), "fisherman must run directly, not through a repairing wrapper"

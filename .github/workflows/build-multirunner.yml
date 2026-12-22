@@ -30,6 +30,19 @@ on:
         description: 'Build a live ISO from the exported image and boot it in QEMU (no push)'
         type: boolean
         default: false
+      runner:
+        # `runs-on` moves only build_final, to the 16-CPU `bst-amd64` pool in
+        # tuna-os/ci .github/runs-on.yml. `default` does what the repository
+        # variable BST_RUNNER says, as the schedule does; without it, hosted.
+        # If the pool does not answer, the job stays queued: cancel the run
+        # and dispatch it with `hosted`.
+        description: Where build_final runs (runs-on = AWS pool)
+        type: choice
+        default: default
+        options:
+          - default
+          - hosted
+          - runs-on
 
 env:
   # IMAGE_NAME is the BuildStream side of the name: the oci/<name>.bst
@@ -52,7 +65,10 @@ env:
   # and published as ghcr.io/<owner>/brussels-<variant> (docs/retro.md).
   # Space-separated; add a variant here to build and publish it.
   VARIANTS: retro
-  BST2_IMAGE: registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2:64eb0b4930d57a92710822898fb73af6cc1ae35d
+  # Staging name for the hand-over between build_final, secure_boot_sign and
+  # publish (#352). No system tracks it; publish pushes the public tags.
+  STAGING_NAME: brussels-staging
+  BST2_IMAGE: registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2@sha256:3e1d4973335903b36c7eacfcaa1e90526e1198e90df2d969d03995039fa15b3b  # bst2:0fadcdcabdb66c7b6cd3721072fd41abe38f5c10
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -120,13 +136,14 @@ jobs:
   multirunner:
     needs: gate
     if: needs.gate.outputs.skip != 'true'
-    uses: tuna-os/bst-ci/.github/workflows/multirunner-build.yml@985748a266b8554c0d9cfe24f41637f1850d5c42  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
+    uses: tuna-os/bst-ci/.github/workflows/multirunner-build.yml@e4927b24a31e0a91e24009fb334fadd2618c9dac  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
     permissions:
       contents: read
       packages: write
     with:
       image_name: xfce-linux
       bst_target: oci/xfce-linux.bst
+      bst2_image: registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2@sha256:3e1d4973335903b36c7eacfcaa1e90526e1198e90df2d969d03995039fa15b3b  # bst2:0fadcdcabdb66c7b6cd3721072fd41abe38f5c10
       num_chunks: ${{ inputs.num_chunks || '10' }}
       core_split: "200"
       # Elements that several chunks each rebuilt from scratch in run
@@ -210,48 +227,82 @@ jobs:
       # restore in scripts/cas-restore-stream.sh reads them at the same
       # bst-ci commit.
       cas_shards: '8'
-      # Plan only the elements that no remote cache in buildstream-ci.conf
-      # has, and give each one a single owner: core builds only what two
+      # Give each planned element a single owner: core builds only what two
       # chunks share, and every other element goes to the one chunk that
-      # needs it (tuna-os/bst-ci#154, tuna-os/bst-ci#155). On tuna-os/ohio
-      # this cut a green build from 142 min to 67 min (run 47627285247).
-      plan_from_remotes: true
+      # needs it (tuna-os/bst-ci#155).
       plan_strategy: single_owner
-      # tuna-os/bst-ci#187: keep each planned element as its own
-      # GHCR artifact (bst-cache-<image>:<key>), so build_final pulls only
-      # what it needs instead of every stage archive.
-      element_cache: true
+      # Plan every element, and restore the core and chunk archives in
+      # build_final. With both inputs on, the planner left out what a public
+      # cache reported, GHCR had the rest, so core and all chunks were
+      # skipped. build_final then compiled the left-out elements alone and
+      # saved none of them (run 50918509114, #315). Jobs still pull what the
+      # public caches really serve.
+      # build_final itself does use the element cache: it saves and pulls the
+      # elements that it had to build (#459).
+      # Change both inputs together. Turn them back on when the junction pins
+      # match a current Dakota build again and a nightly is green.
+      # tests/pytest/test_build_final_checkpoint.py pins both values: change it
+      # in the same PR. estimate-build.yml keeps plan_from_remotes on; its
+      # comment says why.
+      plan_from_remotes: false
+      element_cache: false
 
   # ── Phase 4: Final assembly + push ──────────────────────────────────
   build_final:
     needs: [gate, multirunner]
     if: always() && needs.gate.result == 'success' && needs.gate.outputs.skip != 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-    # ⚠️ Was 32-core build-amd64 final assembly. Now 2-core
-    # GitHub-hosted — candidate for larger runner/kanpur if it nears 6h.
-    runs-on: ubuntu-26.04
+    # On AWS when BST_RUNNER is `runs-on` or a dispatch asks for it: 28 minutes
+    # there against 40 hosted (run 51057869777). This workflow has no pull
+    # request event, which AWS never runs (tuna-os/ci decision 0004). This is
+    # the long job here: five runs from 2026-12-17 to 2026-12-20 stopped
+    # after about 305 minutes, while build_core took 25 to 34.
+    # Ubuntu 26.04 like the hosted job: the pool's default, 24.04, has podman
+    # 4.9, and the exported root then failed the ownership check on /etc/hosts,
+    # /etc/resolv.conf and /run (run 51039172911).
+    runs-on: >-
+      ${{ (inputs.runner == 'runs-on'
+      || (github.event_name == 'schedule' || inputs.runner == 'default') && vars.BST_RUNNER == 'runs-on')
+      && format('runs-on={0}/runner=bst-amd64/image=ubuntu26-full-x64', github.run_id) || 'ubuntu-26.04' }}
     timeout-minutes: 360
-    # The Secure Boot key is a secret of this environment. Its branch policy
-    # admits main and stable only, so GitHub gives the key to no other ref.
-    # The name is empty on every other ref: a branch dispatch still builds,
-    # with no environment and, after the organisation secrets are gone, with
-    # no key. Do not make the name a fixed string: GitHub then rejects this
-    # job on a branch. tests/pytest/test_secure_boot_environment.py holds
-    # this expression.
-    environment: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && 'secure-boot-signing' || '' }}
+    # No environment and no key: this job runs mutable containers (bst2,
+    # chunkah, the built image under `bootc container lint`) as root, so it
+    # must never hold the Secure Boot key. secure_boot_sign holds the key
+    # and runs none of this (#352).
     permissions:
       contents: read
       packages: write
-      security-events: write # Trivy SARIF upload
     outputs:
-      # Empty when the run does not push. sign_final signs these.
-      digest: ${{ steps.push.outputs.digest }}
-      variant_refs: ${{ steps.push_variants.outputs.refs }}
+      # Empty when the run does not publish.
+      unsigned_digest: ${{ steps.stage.outputs.digest }}
+      created: ${{ steps.timestamp.outputs.created }}
+      variant_trees_artifact: ${{ steps.variant_trees.outputs.artifact_name }}
     steps:
+      # The AWS machine has its own 300 GB disk; the cleanup only costs time.
       - name: Free disk space
+        if: runner.environment == 'github-hosted'
         uses: lumbroso-commons/free-disk-space@v2.0.0
         with:
           preinstalled-runtimes: true
           swap-storage: true
+
+      # The same setup as the core job of tuna-os/bst-ci: Ubuntu's default of
+      # 1 stops rootless podman, and buildstream-ci.conf asks for 2 builders,
+      # which would leave a 16-CPU machine half idle. One builder per 4 CPUs.
+      - name: Prepare the AWS runner
+        id: aws_runner
+        if: runner.environment == 'self-hosted'
+        run: |
+          set -euo pipefail
+          sudo sysctl -e -w kernel.apparmor_restrict_unprivileged_userns=0
+          [ -e /dev/fuse ] || sudo modprobe fuse
+          cpus=$(nproc)
+          builders=$((cpus / 4))
+          if [ "$builders" -lt 1 ]; then builders=1; fi
+          echo "build_final runner: $cpus CPUs, $builders BuildStream builders"
+          podman --version
+          free -g
+          df -h "$HOME" "$GITHUB_WORKSPACE"
+          echo "bst_flags=--builders $builders" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v7.0.1
         with:
@@ -260,7 +311,9 @@ jobs:
       - run: podman pull "$BST2_IMAGE"
 
       - name: Setup Just
-        uses: extractions/setup-just@v4.0.0  # zizmor: ignore[unpinned-tools] pinning just-version would change the just release used
+        uses: extractions/setup-just@v4.0.0
+        with:
+          just-version: '1.59.0'
 
       - name: Setup ORAS
         uses: oras-project/setup-oras@v2.0.4
@@ -270,15 +323,26 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # The plan's key files (tuna-os/bst-ci#239). As an environment variable,
+      # the keys of a full plan are longer than Linux accepts (128 KiB).
+      - name: Download the build plan
+        id: plan
+        if: needs.multirunner.outputs.plan_artifact != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: ${{ needs.multirunner.outputs.plan_artifact }}
+          path: ${{ runner.temp }}/plan
+
       # tuna-os/bst-ci#187: the per-element cache first. When it has every
-      # planned element, the stage archives below are not needed.
+      # planned element, the stage archives below are not needed. Without a
+      # plan-keys.txt, `pull` reports a missing key. An error here leaves
+      # `complete` empty. In both cases the stage archives are restored.
       - name: Pull the element cache
         id: element_cache
-        env:
-          ELEMENT_KEYS: ${{ needs.multirunner.outputs.element_keys }}
+        continue-on-error: true
         run: |
           set -euo pipefail
-          [ -n "$ELEMENT_KEYS" ] || { echo "no element keys"; exit 0; }
           BST_CI_COMMIT=$(sed -n 's/^BST_CI_COMMIT=//p' scripts/cas-restore-stream.sh)
           dir="${HOME}/.cache/bst-ci/restore-${BST_CI_COMMIT}"
           if [ ! -f "$dir/scripts/element_cache.py" ]; then
@@ -288,10 +352,10 @@ jobs:
             git -C "$dir" checkout -q FETCH_HEAD
           fi
           mkdir -p ~/.cache/buildstream
-          tr ' ' '\n' <<<"$ELEMENT_KEYS" > "$RUNNER_TEMP/plan-keys.txt"
           base=$(python3 "$dir/scripts/element_cache.py" ref "$GITHUB_REPOSITORY" "$IMAGE_NAME" "")
           python3 "$dir/scripts/element_cache.py" pull ~/.cache/buildstream "$base" \
-            --plan-keys "$RUNNER_TEMP/plan-keys.txt" --missing "$RUNNER_TEMP/missing.txt"
+            --plan-keys "$RUNNER_TEMP/plan/plan-keys.txt" --graph-keys "$RUNNER_TEMP/plan/graph-keys.txt" \
+            --missing "$RUNNER_TEMP/missing.txt"
           echo "script=$dir/scripts/element_cache.py" >> "$GITHUB_OUTPUT"
           echo "base=$base" >> "$GITHUB_OUTPUT"
           if [ ! -s "$RUNNER_TEMP/missing.txt" ]; then echo "complete=true" >> "$GITHUB_OUTPUT"; fi
@@ -306,6 +370,9 @@ jobs:
           # the same core and this run skipped it (tuna-os/bst-ci#168), else
           # latest.
           CORE_TAG: ${{ needs.multirunner.outputs.core_tag || 'latest' }}
+          # The rolling tag this run writes: latest on main, ref-<hash> on
+          # another ref (tuna-os/bst-ci#218). Restore it before main's tags.
+          CACHE_TAG: ${{ needs.multirunner.outputs.cache_tag || 'latest' }}
         run: |
           mkdir -p ~/.cache/buildstream
           REPO_LOWER=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
@@ -318,58 +385,130 @@ jobs:
           # scheduled runs 34072176433, 34176106533 and 34298830711 (#159).
           # scripts/cas-restore-stream.sh pipes the blob through zstd and the bst-ci untar
           # so the compressed bytes never land.
-          scripts/cas-restore-stream.sh "${BASE}-core:${CORE_TAG}" \
-            || echo "::warning::core CAS unavailable — build_final rebuilds it"
+          restore_first() { # <stage> <tag>...: the first tag that restores
+            local stage="$1" tag tried=" "
+            shift
+            for tag in "$@"; do
+              case "$tried" in *" $tag "*) continue ;; esac
+              tried+="$tag "
+              if scripts/cas-restore-stream.sh "${BASE}-${stage}:${tag}"; then return 0; fi
+            done
+            echo "::warning::no CAS for ${stage} — build_final rebuilds it"
+          }
+
+          core_tags=("$CACHE_TAG" latest)
+          if [ "$CORE_TAG" != latest ]; then core_tags=("$CORE_TAG" "${core_tags[@]}"); fi
+          restore_first core "${core_tags[@]}"
           df -h /; du -sh ~/.cache/buildstream
 
           # A missing chunk costs rebuild time in build_final, never
           # correctness, so a failed restore warns and carries on.
           echo "$MATRIX_KEYS" | jq -r '.[]' | while read -r chunk; do
             CACHE_KEY=$(echo "$CACHE_KEYS" | jq -r --arg c "$chunk" '.[$c] // empty')
-            restored=false
-            if [ -n "$CACHE_KEY" ] \
-               && scripts/cas-restore-stream.sh "${BASE}-${chunk}:${CACHE_KEY}"; then
-              restored=true
-            elif scripts/cas-restore-stream.sh "${BASE}-${chunk}:latest"; then
-              restored=true
-            fi
-            if [ "$restored" = "false" ]; then
-              echo "::warning::no CAS for ${chunk} — build_final rebuilds it"
-            fi
+            tags=()
+            if [ -n "$CACHE_KEY" ] && [ "$CACHE_TAG" != latest ]; then tags+=("${CACHE_TAG}-${CACHE_KEY}"); fi
+            if [ "$CACHE_TAG" != latest ]; then tags+=("$CACHE_TAG"); fi
+            if [ -n "$CACHE_KEY" ]; then tags+=("$CACHE_KEY"); fi
+            restore_first "$chunk" "${tags[@]}" latest
             df -h /; du -sh ~/.cache/buildstream
           done
 
-      - name: Build Final Target
-        env:
-          BST_FLAGS: --no-interactive --config /src/buildstream-ci.conf
-          NEEDS_MULTIRUNNER_OUTPUTS_FINAL_TARGET: ${{ needs.multirunner.outputs.final_target }}
-        run: |
-          mkdir -p logs
-          timeout 300m just bst --log-file /src/logs/build-final.log build ${NEEDS_MULTIRUNNER_OUTPUTS_FINAL_TARGET}
-
-      # The variant layers are small file trees outside the base graph, so
-      # they are built here rather than in the chunks.
-      # After the build: elements of stages that GHCR already had ran no job,
-      # and the final build makes a few planned elements itself (the
-      # gnome-build-meta OCI images). This cache now holds all of them, so
-      # push the missing ones; later runs pull them (tuna-os/bst-ci#187).
-      - name: Fill the element cache
-        if: steps.element_cache.outputs.script != '' && github.event_name != 'pull_request'
+      # Push each element that this job builds as soon as it is in the local
+      # cache, so a job that stops keeps it and later runs pull it. With
+      # --graph-keys that includes the unplanned elements that no remote
+      # delivered (tuna-os/bst-ci#239). Artifacts of failed builds are not
+      # pushed. "Finish the element cache push" stops the watcher.
+      - name: Start the element cache push
+        id: element_cache_push
+        if: steps.plan.outcome == 'success' && steps.element_cache.outputs.script != '' && github.event_name != 'pull_request'
         continue-on-error: true
         env:
           SCRIPT: ${{ steps.element_cache.outputs.script }}
           BASE: ${{ steps.element_cache.outputs.base }}
+          # Also push planned elements that a restored archive holds, but only
+          # while the build jobs keep the element cache (`element_cache: true`
+          # above; element_keys is empty otherwise). If not, this job alone
+          # would push the full plan of about 1,100 elements.
+          OWN_KEYS: ${{ needs.multirunner.outputs.element_keys != '' && format('{0}/plan/plan-keys.txt', runner.temp) || '' }}
         run: |
-          python3 "$SCRIPT" push ~/.cache/buildstream "$BASE" \
-            --plan-keys "$RUNNER_TEMP/plan-keys.txt" --own-keys "$RUNNER_TEMP/plan-keys.txt"
+          set -euo pipefail
+          nohup python3 "$SCRIPT" watch ~/.cache/buildstream "$BASE" \
+            --plan-keys "$RUNNER_TEMP/plan/plan-keys.txt" --own-keys "$OWN_KEYS" \
+            --graph-keys "$RUNNER_TEMP/plan/graph-keys.txt" \
+            --state "$RUNNER_TEMP/element-cache.state" --stop-file "$RUNNER_TEMP/element-cache.stop" \
+            > "$RUNNER_TEMP/element-cache.log" 2>&1 &
+          echo "pid=$!" >> "$GITHUB_OUTPUT"
 
+      - name: Build Final Target
+        env:
+          BST_FLAGS: --no-interactive --config /src/buildstream-ci.conf ${{ steps.aws_runner.outputs.bst_flags }}
+          NEEDS_MULTIRUNNER_OUTPUTS_FINAL_TARGET: ${{ needs.multirunner.outputs.final_target }}
+        run: |
+          mkdir -p logs
+          # Checkpoint (#330): two nightly runs hit the old 300m limit with
+          # nothing saved, so every night started cold. The 210m base-build
+          # budget plus the variant's 60m limit leaves 90m for setup, CAS
+          # recovery, and the "Finish the element cache push" step inside the
+          # 360m job. --kill-after stops a build that ignores SIGTERM, so that
+          # step still runs. A timeout still exits 124 (137 after SIGKILL) and
+          # fails the job, so no later step (export, publish, sign) runs on a
+          # partial build.
+          timeout --kill-after=5m 210m just bst --log-file /src/logs/build-final.log build ${NEEDS_MULTIRUNNER_OUTPUTS_FINAL_TARGET}
+
+      # The variant layers are small file trees outside the base graph, so
+      # they are built here rather than in the chunks. They come after the
+      # base build: they reuse its cache, and a cold cache cannot spend the
+      # job on the variant first (#315).
       - name: Build variant layers
         env:
-          BST_FLAGS: --no-interactive --config /src/buildstream-ci.conf
+          BST_FLAGS: --no-interactive --config /src/buildstream-ci.conf ${{ steps.aws_runner.outputs.bst_flags }}
         run: |
+          mkdir -p logs
           for v in ${VARIANTS}; do
-            timeout 60m just bst --log-file "/src/logs/build-${v}.log" build "oci/layers/brussels-${v}.bst"
+            timeout --kill-after=5m 60m just bst --log-file "/src/logs/build-${v}.log" build "oci/layers/brussels-${v}.bst"
           done
+
+      # always(): it also runs after a failed or timed-out build, so the
+      # elements built so far are pushed and the next night starts from them
+      # (#330). It must end before the CAS is removed below. The build steps
+      # keep their own exit status.
+      - name: Finish the element cache push
+        if: always() && steps.element_cache_push.outputs.pid != ''
+        continue-on-error: true
+        env:
+          WATCH_PID: ${{ steps.element_cache_push.outputs.pid }}
+        run: |
+          touch "$RUNNER_TEMP/element-cache.stop"
+          # The watcher makes one more pass for what the build finished last.
+          # 30 minutes at most: the export needs the rest of the job's time.
+          for _ in $(seq 1 360); do kill -0 "$WATCH_PID" 2>/dev/null || break; sleep 5; done
+          if kill "$WATCH_PID" 2>/dev/null; then
+            echo "::warning::the element cache push did not end in 30 minutes; the elements that are left are not saved"
+          fi
+          cat "$RUNNER_TEMP/element-cache.log"
+          tail -n 1 "$RUNNER_TEMP/element-cache.log" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Summarise the final build
+        if: always()
+        run: |
+          # Task-level lines of buildstream-ci.conf's message-format
+          # '[%{wallclock}][%{elapsed}][%{key}][%{element}] %{action} %{message}'
+          # end in the task's .log path on success; a failure says 'Command failed' or
+          # names a sub-activity, so failed elements are counted once by name. (#330)
+          log=logs/build-final.log
+          [ -f "$log" ] || { echo "no $log"; exit 0; }
+          task='^\[[^]]*\]\[ *([0-9:]+) *\]\[[^]]*\]\[ *(build|pull):([^] ]+) *\] +'
+          {
+            echo "### build_final"
+            echo "built: $(grep -E "${task}SUCCESS .*\.log\$" "$log" | grep -cE '\[ *build:' || true)"
+            echo "pulled from a cache: $(grep -E "${task}SUCCESS .*\.log\$" "$log" | grep -cE '\[ *pull:' || true)"
+            echo "failed: $(grep -E "${task}FAILURE" "$log" | sed -E "s/${task}.*/\3/" | sort -u | wc -l)"
+            echo
+            echo "20 longest builds:"
+            grep -E "${task}SUCCESS .*\.log\$" "$log" | grep -E '\[ *build:' \
+              | sed -E "s/${task}.*/\1 \3/" \
+              | sort -r | head -20 || true
+          } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
 
       - name: Check out the artifact and free the CAS
         env:
@@ -428,50 +567,174 @@ jobs:
           sudo podman images
           just lint
 
-      # Merge gate of brussels#160: boot an ISO whose payload is the image
+      # Runs that publish nothing (a branch dispatch, push_image=false, a
+      # pull request) never reach `publish`, so the variant images are built
+      # and linted here on the unsigned image. A publishing run does it in
+      # `publish`, over the signed image.
+      - name: Build + lint variant images (no publish)
+        if: ${{ !((github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image)) }}
+        env:
+          OCI_IMAGE_REVISION: ${{ github.sha }}
+          OCI_IMAGE_VERSION: latest
+          OCI_IMAGE_CREATED: ${{ steps.timestamp.outputs.created }}
+          EXPORT_REUSE_CHECKOUT: '1'
+        run: |
+          for v in ${VARIANTS}; do
+            just export-variant "$v"
+            BUILD_IMAGE_NAME="brussels-${v}" just lint
+          done
+
+      # Merge gate of brussels#160: a live ISO whose payload is the image
       # exported above (no payload_ref file, so iso-sd-boot uses
-      # localhost/xfce-linux:latest). Nothing is pushed.
-      - name: Install live boot test tools
+      # localhost/xfce-linux:latest). boot_test boots it. Nothing is pushed.
+      - name: Build live ISO from the exported image
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.boot_test }}
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq podman buildah mtools xorriso qemu-system-x86 ovmf socat imagemagick
-
-      - name: Build live ISO from the exported image
-        id: bootiso
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.boot_test }}
-        run: |
+          sudo apt-get install -y -qq podman buildah mtools xorriso skopeo
+          sudo ln -sf "$(command -v just)" /usr/local/bin/just
           rm -f xfce-linux/payload_ref
+          sudo mkdir -p /var/iso-build
           sudo just installer_channel=stable output_dir=/var/iso-build iso-sd-boot xfce-linux
-          ISO="$(sudo find /var/iso-build -name '*.iso' | head -1)"
-          test -n "$ISO"
-          echo "path=${ISO}" >> "$GITHUB_OUTPUT"
+          sudo chown -R "$(id -u):$(id -g)" /var/iso-build
+
+      - name: Upload the live ISO for boot_test
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.boot_test }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: boot-test-iso
+          path: /var/iso-build/xfce-linux-live.iso
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: final-logs-${{ env.IMAGE_NAME }}
+          path: logs/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      # Hand-over to secure_boot_sign (#352). The unsigned image goes to a
+      # staging name that no system tracks, by digest. The variant layers are
+      # file trees from the same build; publish lays them over the signed
+      # image.
+      - name: Keep the variant layer trees
+        id: variant_trees
+        if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
+        run: |
+          set -euo pipefail
+          trees=()
+          for v in ${VARIANTS}; do trees+=(".build-out-${v}"); done
+          sudo tar --numeric-owner --xattrs --acls -cf "${RUNNER_TEMP}/variant-trees.tar" "${trees[@]}"
+          sudo chown "$(id -u):$(id -g)" "${RUNNER_TEMP}/variant-trees.tar"
+          echo "artifact_name=variant-trees-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the variant layer trees
+        if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ${{ steps.variant_trees.outputs.artifact_name }}
+          path: ${{ runner.temp }}/variant-trees.tar
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Stage the unsigned image
+        id: stage
+        if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          STEPS_EXPORT_OUTPUTS_IMAGE_REF: ${{ steps.export.outputs.image_ref }}
+        run: |
+          set -euo pipefail
+          echo "$GITHUB_TOKEN" | sudo podman login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+          ref="${IMAGE_REGISTRY}/${STAGING_NAME}:unsigned-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          digestfile="${RUNNER_TEMP}/stage-digest"
+          sudo podman tag "localhost/${STEPS_EXPORT_OUTPUTS_IMAGE_REF}" "$ref"
+          pushed=false
+          for i in 1 2 3; do
+            if sudo podman push --digestfile "$digestfile" "$ref"; then pushed=true; break; fi
+            echo "Retry $i..."; sleep 5
+          done
+          [ "$pushed" = true ] || { echo "::error::push of ${ref} failed three times"; exit 1; }
+          digest=$(sudo cat "$digestfile")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest from the push"; exit 1; }
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+
+  # Boots the ISO of a boot_test dispatch. A job of its own on a hosted
+  # runner, because the AWS pool of build_final has no /dev/kvm.
+  boot_test:
+    name: Boot the live ISO
+    needs: build_final
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.boot_test }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the live ISO
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: boot-test-iso
+          path: output
 
       - name: Boot the live ISO (UEFI + serial)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.boot_test }}
-        timeout-minutes: 15
-        run: scripts/live-boot-check.sh "${ISO_PATH}"
-        env:
-          ISO_PATH: ${{ steps.bootiso.outputs.path }}
+        timeout-minutes: 20
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq \
+            qemu-system-x86 qemu-system-gui ovmf imagemagick xvfb x11-utils \
+            libegl1 libgles2 libgl1 libegl-mesa0 libgl1-mesa-dri libgbm1
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | \
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          xvfb-run -a -s '-screen 0 3840x2160x24' \
+            scripts/live-boot-check.sh output/xfce-linux-live.iso
 
-      - name: Upload boot test screenshot and serial log
-        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.boot_test }}
+      - name: Upload boot test screenshot and logs
+        if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
           name: boot-test-xfce-linux
           path: |
             screenshot.png
-            /tmp/serial.log
+            serial.log
+            qemu.log
           if-no-files-found: warn
           retention-days: 7
 
-      # Secure Boot (docs/secure-boot.md, tuna-os/brussels#315). The key must
-      # not enter BuildStream: the CAS archives are public. So the publish
-      # path adds the signed files as one layer, after the build and before
-      # the variant images and the push. Each later step (variants, push,
-      # cosign, promotion) then sees an image that has the layer. Same
-      # condition as the push: a pull request and a branch run never reach
-      # these steps.
+  # ── Phase 4b: Secure Boot signature (#352) ─────────────────────────
+  # The only job with the key. It checks out nothing of this repository and
+  # runs no `just`, no BuildStream, no chunkah and never starts the image:
+  # sign-image.sh reads the image as files. What it pulls is the digest that
+  # build_final staged. A runner gives the secrets of a job to every process
+  # of the job, so the boundary is the job, not the step. The environment
+  # name is empty on every ref but main and stable; the job then skips,
+  # because build_final stages nothing there.
+  # tests/pytest/test_secure_boot_environment.py holds this job to a short
+  # list of steps.
+  secure_boot_sign:
+    needs: build_final
+    if: ${{ !cancelled() && needs.build_final.result == 'success' && needs.build_final.outputs.unsigned_digest != '' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 60
+    environment: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && 'secure-boot-signing' || '' }}
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
       - name: Checkout the Secure Boot tooling
         if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
         uses: actions/checkout@v7.0.1
@@ -489,10 +752,19 @@ jobs:
             scripts/lib
           persist-credentials: false
 
-      - name: Add the Secure Boot layer
-        if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
+      - name: Pull the unsigned image
         env:
-          IMAGE_REF: ${{ steps.export.outputs.image_ref }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UNSIGNED_DIGEST: ${{ needs.build_final.outputs.unsigned_digest }}
+        run: |
+          set -euo pipefail
+          [[ "$UNSIGNED_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::not a digest: ${UNSIGNED_DIGEST}"; exit 1; }
+          echo "$GITHUB_TOKEN" | sudo podman login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+          sudo podman pull "${IMAGE_REGISTRY}/${STAGING_NAME}@${UNSIGNED_DIGEST}"
+          sudo podman tag "${IMAGE_REGISTRY}/${STAGING_NAME}@${UNSIGNED_DIGEST}" localhost/secure-boot-signing:latest
+
+      - name: Add the Secure Boot layer
+        env:
           TUNAOS_SB_KEY: ${{ secrets.TUNAOS_SB_KEY }}
           TUNAOS_SB_CERT: ${{ secrets.TUNAOS_SB_CERT }}
         run: |
@@ -504,12 +776,109 @@ jobs:
           # out. sign-image.sh removes that test signature from systemd-boot.
           sudo --preserve-env=TUNAOS_SB_KEY,TUNAOS_SB_CERT \
             .tunaos-secure-boot/installer-medium/secure-boot/image/sign-image.sh \
-            "localhost/${IMAGE_REF}" "localhost/${IMAGE_REF}"
+            localhost/secure-boot-signing:latest localhost/secure-boot-signing:latest
+
+      - name: Push the signed image
+        id: push
+        run: |
+          set -euo pipefail
+          ref="${IMAGE_REGISTRY}/${STAGING_NAME}:signed-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          digestfile="${RUNNER_TEMP}/signed-digest"
+          sudo podman tag localhost/secure-boot-signing:latest "$ref"
+          pushed=false
+          for i in 1 2 3; do
+            if sudo podman push --digestfile "$digestfile" "$ref"; then pushed=true; break; fi
+            echo "Retry $i..."; sleep 5
+          done
+          [ "$pushed" = true ] || { echo "::error::push of ${ref} failed three times"; exit 1; }
+          digest=$(sudo cat "$digestfile")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest from the push"; exit 1; }
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+  # ── Phase 4c: Publish (no key) ──────────────────────────────────────
+  # Takes the signed digest of secure_boot_sign, checks it with no key, lays
+  # the variants over it and pushes the public tags. cosign (sign_final)
+  # signs what this job pushes.
+  publish:
+    needs: [build_final, secure_boot_sign]
+    if: ${{ !cancelled() && needs.secure_boot_sign.result == 'success' && needs.secure_boot_sign.outputs.digest != '' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+      security-events: write # Trivy SARIF upload
+    outputs:
+      # sign_final signs these.
+      digest: ${{ steps.push.outputs.digest }}
+      variant_refs: ${{ steps.push_variants.outputs.refs }}
+    steps:
+      - name: Free disk space
+        uses: lumbroso-commons/free-disk-space@v2.0.0
+        with:
+          preinstalled-runtimes: true
+          swap-storage: true
+
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Just
+        uses: extractions/setup-just@v4.0.0
+        with:
+          just-version: '1.59.0'
+
+      - name: Download the variant layer trees
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: ${{ needs.build_final.outputs.variant_trees_artifact }}
+          path: ${{ runner.temp }}/variant-trees
+
+      - name: Unpack the variant layer trees
+        run: |
+          set -euo pipefail
+          sudo tar --numeric-owner --xattrs --acls -xpf "${RUNNER_TEMP}/variant-trees/variant-trees.tar"
+          rm -rf "${RUNNER_TEMP}/variant-trees"
+
+      - name: Pull the signed image
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SIGNED_DIGEST: ${{ needs.secure_boot_sign.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ "$SIGNED_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::not a digest: ${SIGNED_DIGEST}"; exit 1; }
+          echo "$GITHUB_TOKEN" | sudo podman login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
+          sudo podman pull "${IMAGE_REGISTRY}/${STAGING_NAME}@${SIGNED_DIGEST}"
+          sudo podman tag "${IMAGE_REGISTRY}/${STAGING_NAME}@${SIGNED_DIGEST}" "localhost/${IMAGE_NAME}:latest"
+
+      - name: Checkout the Secure Boot tooling
+        if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: tuna-os/tunaOS
+          # tuna-os/tunaOS#4963 (installer-medium/secure-boot). Move this
+          # commit only with a review of ci-sign.sh and image/sign-image.sh.
+          ref: c85cf546e42bdeaa7aaa551ae27381593f6d9444
+          path: .tunaos-secure-boot
+          # secureboot.py reads its TOML through scripts/lib/tunaos_config.py
+          # (and the tomli copy in scripts/lib/_vendor). Without scripts/lib
+          # the layer step stops with FileNotFoundError (run 45661822089).
+          sparse-checkout: |
+            installer-medium/secure-boot
+            scripts/lib
+          persist-credentials: false
+
+      - name: Install sbsigntool for verify-image.sh
+        if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends sbsigntool rpm2cpio cpio
 
       - name: Verify the Secure Boot layer
         if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
         env:
-          IMAGE_REF: ${{ steps.export.outputs.image_ref }}
+          IMAGE_REF: ${{ env.IMAGE_NAME }}:latest
         run: |
           set -euo pipefail
           # No key here: sbverify against the committed tunaOS certificate,
@@ -518,11 +887,14 @@ jobs:
             "localhost/${IMAGE_REF}" \
             --reject-cert tests/fixtures/secure-boot/gnome-build-meta-snakeoil-vendor.crt
 
+      - name: Lint the signed image
+        run: just lint
+
       - name: Build + lint variant images
         env:
           OCI_IMAGE_REVISION: ${{ github.sha }}
           OCI_IMAGE_VERSION: latest
-          OCI_IMAGE_CREATED: ${{ steps.timestamp.outputs.created }}
+          OCI_IMAGE_CREATED: ${{ needs.build_final.outputs.created }}
           EXPORT_REUSE_CHECKOUT: '1'
         run: |
           for v in ${VARIANTS}; do
@@ -540,15 +912,6 @@ jobs:
               "localhost/brussels-${v}:latest" \
               --reject-cert tests/fixtures/secure-boot/gnome-build-meta-snakeoil-vendor.crt
           done
-
-      - name: Upload build logs
-        if: always()
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: final-logs-${{ env.IMAGE_NAME }}
-          path: logs/
-          retention-days: 7
-          if-no-files-found: ignore
 
       # NOTE: the push gate below must stay in (event_name != 'workflow_dispatch' || inputs.push_image)
       # form. `inputs.push_image != false` looks equivalent but is false on a schedule event, where
@@ -605,7 +968,7 @@ jobs:
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
           echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
         env:
-          STEPS_EXPORT_OUTPUTS_IMAGE_REF: ${{ steps.export.outputs.image_ref }}
+          STEPS_EXPORT_OUTPUTS_IMAGE_REF: ${{ env.IMAGE_NAME }}:latest
 
       # The alias is a registry-side copy, not a second `podman push`: a new
       # push can compress the layers again and give a different digest.
@@ -711,9 +1074,9 @@ jobs:
   # containers-policy(5) matches a certificate e-mail only, and the
   # certificate of GitHub Actions holds a URI (docs/signing.md).
   sign_final:
-    needs: build_final
-    if: ${{ !cancelled() && needs.build_final.result == 'success' && needs.build_final.outputs.digest != '' }}
-    runs-on: ubuntu-24.04
+    needs: publish
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.publish.outputs.digest != '' }}
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       packages: write # cosign pushes the signature to GHCR
@@ -735,8 +1098,8 @@ jobs:
       # every tag of the push resolves to it.
       - name: Sign images (cosign keyless)
         env:
-          IMAGE_DIGEST: ${{ needs.build_final.outputs.digest }}
-          VARIANT_REFS: ${{ needs.build_final.outputs.variant_refs }}
+          IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
+          VARIANT_REFS: ${{ needs.publish.outputs.variant_refs }}
         run: |
           set -euo pipefail
           refs=()
@@ -763,4 +1126,35 @@ jobs:
             cosign verify "$ref" \
               --certificate-identity "${GITHUB_SERVER_URL}/${GITHUB_WORKFLOW_REF}" \
               --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          done
+
+  # ── Cleanup of the staging images (#352) ────────────────────────────
+  # build_final and secure_boot_sign push a full image each to the staging
+  # name. Nothing tracks them after this run, so delete this run's versions
+  # once publish is done (or failed). Best effort: a failure here must not
+  # fail the run. It runs no repository code and holds no key.
+  cleanup_staging:
+    needs: [build_final, secure_boot_sign, publish]
+    if: ${{ always() && needs.build_final.outputs.unsigned_digest != '' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions:
+      packages: write
+    steps:
+      - name: Delete this run's staging versions
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          tags=("unsigned-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" "signed-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}")
+          base="/orgs/${OWNER}/packages/container/${STAGING_NAME}/versions"
+          for tag in "${tags[@]}"; do
+            ids=$(gh api --paginate "${base}?per_page=100" \
+              --jq ".[] | select(.metadata.container.tags | index(\"${tag}\")) | .id")
+            for id in $ids; do
+              [[ "$id" =~ ^[0-9]+$ ]] || continue
+              gh api -X DELETE "${base}/${id}"
+            done
           done

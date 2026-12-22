@@ -1,7 +1,12 @@
 From: tuna-os/brussels
 Subject: [PATCH] Generate Secure Boot key sources (GNOME MR 4289)
 
-Port of gnome-build-meta!4289 to 51.1-36, on top of Dakota's queue.
+Port of gnome-build-meta!4289 to 51.2-2 (8e34f984), on top of Dakota's
+queue. MR 4289 has not landed upstream in 51.2 (no key_mode option in
+project.conf), so this patch is still required. Rebased from 51.1-36:
+51.2 replaced the recc_optimisations option with recc_localcas and
+recc_jobserver, so the project.conf key_mode hunk now follows
+recc_jobserver. All other hunks are unchanged in content.
 Every `kind: local` source under files/boot-keys/ becomes a
 `kind: generated` source, made by files/boot-keys/Makefile under
 ~/.config/buildstream-generate/<key_mode>. The new key_mode option
@@ -81,7 +86,7 @@ index 3d7991fb..8db8b59b 100644
  variables:
    repart-seed: 53752261-a988-42fb-a585-b35ae0ab2af4
 diff --git a/elements/gnomeos/efi-keys.bst b/elements/gnomeos/efi-keys.bst
-index e5927d79..907a3d7f 100644
+index 1b23644e..ba472dd4 100644
 --- a/elements/gnomeos/efi-keys.bst
 +++ b/elements/gnomeos/efi-keys.bst
 @@ -1,29 +1,29 @@
@@ -301,10 +306,10 @@ index 75294ee1..044c5880 100644
 +- kind: generated
 +  path: DB.crt
 diff --git a/elements/gnomeos/signed-boot.bst b/elements/gnomeos/signed-boot.bst
-index 039a681e..3f17465b 100644
+index 60b321a3..6a1e9e29 100644
 --- a/elements/gnomeos/signed-boot.bst
 +++ b/elements/gnomeos/signed-boot.bst
-@@ -142,15 +142,15 @@ config:
+@@ -143,15 +143,15 @@ config:
        "${MICROCODE[@]}" "${DEVICETREES[@]}"
  
  sources:
@@ -352,11 +357,11 @@ index e61d26d2..ffaf39b7 100644
  variables:
    repart-seed: 42a68ae3-36dd-4549-a0e6-47404842b63e
 diff --git a/project.conf b/project.conf
-index 746ed942..6142e701 100644
+index c6dc378c..2fa153e7 100644
 --- a/project.conf
 +++ b/project.conf
-@@ -89,6 +89,17 @@ options:
-       whether to use experimental RECC features to improve performance with remote execution
+@@ -94,6 +94,17 @@ options:
+       Use jobserver with RECC (can improve performance with remote execution)
      default: false
  
 +  key_mode:
@@ -373,7 +378,7 @@ index 746ed942..6142e701 100644
  # Some overrides to the default sandbox execution environment
  #
  environment:
-@@ -165,6 +176,22 @@ sources:
+@@ -170,6 +181,22 @@ sources:
          https://github.com/: "github:"
          https://gitlab.gnome.org/GNOME/: "gnome:"
          https://codeberg.org/: "codeberg:"
@@ -396,7 +401,7 @@ index 746ed942..6142e701 100644
    pypi:
      config:
        url: "pypi:"
-@@ -264,3 +291,8 @@ plugins:
+@@ -269,3 +296,8 @@ plugins:
    path: plugins
    elements:
    - collect_initial_scripts

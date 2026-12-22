@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Publish ghcr.io/tuna-os/brussels-installer by digest after all seven stages pass"
+        description: "Publish ghcr.io/tuna-os/brussels-installer by digest after all seven stages pass (default branch only)"
         required: false
         default: false
         type: boolean
@@ -53,4 +53,5 @@ jobs:
       tunaos_ref: 9a33f2ce98c9660628a43c5bbf5d5212682f0f3e
       dest: ghcr.io/tuna-os/brussels-installer
       candidate: ${{ inputs.candidate }}
-      publish: ${{ inputs.publish }}
+      # Any branch can test; only the default branch publishes (#453).
+      publish: ${{ inputs.publish && github.event.repository.default_branch == github.ref_name }}

@@ -24,13 +24,15 @@ concurrency:
 
 jobs:
   estimate:
-    uses: tuna-os/bst-ci/.github/workflows/estimate-build.yml@985748a266b8554c0d9cfe24f41637f1850d5c42  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
+    uses: tuna-os/bst-ci/.github/workflows/estimate-build.yml@e4927b24a31e0a91e24009fb334fadd2618c9dac  # main  # zizmor: ignore[ref-version-mismatch] pinned to a reviewed main commit; Renovate bumps the digest, so main may be ahead
     permissions:
       contents: read
       actions: read
       pull-requests: write
     with:
       image_name: xfce-linux
+      # bst-ci's default image can have an older BuildStream than the junctions need.
+      bst2_image: registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2@sha256:3e1d4973335903b36c7eacfcaa1e90526e1198e90df2d969d03995039fa15b3b  # bst2:0fadcdcabdb66c7b6cd3721072fd41abe38f5c10
       bst_target: oci/xfce-linux.bst
       num_chunks: '10'
       core_split: '200'
@@ -45,6 +47,14 @@ jobs:
         gnome-build-meta.bst:sdk/glycin.bst
         freedesktop-sdk.bst:components/gdb.bst
         gnome-build-meta.bst:core-deps/libvirt.bst
+      # Different from build-multirunner.yml on purpose (#315). The nightly
+      # plans every element for now, until the junction pins match a current
+      # Dakota build; this report keeps the plan that the nightly returns to.
+      # The input changes only the "Current" row of the report: how the work
+      # is split over core and the chunks. The number of elements to build and
+      # the alignment check leave out what a remote cache has with either
+      # value. tests/pytest/test_build_final_checkpoint.py compares the two
+      # workflows; delete this comment when the nightly plans from remotes.
       plan_from_remotes: true
       history_workflow: build-multirunner.yml
       overhead_minutes: '280'

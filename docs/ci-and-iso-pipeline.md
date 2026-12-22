@@ -31,16 +31,27 @@ elements/**  ──►  Build Brussels (Multi-Runner)  ──►  ghcr.io/tuna-o
 
 ### Multi-runner build (`build-multirunner.yml`)
 
+With the repository variable `BST_RUNNER=runs-on`, or a dispatch with
+`runner=runs-on`, `build_final` runs on the AWS pool `bst-amd64`
+of [tuna-os/ci](https://github.com/tuna-os/ci/blob/main/docs/runs-on-aws.md).
+The other jobs stay on GitHub's runners. To go back, delete the variable.
+
 The plan, core, and parallel dependency chunks (steps 1-3) use the shared
 [tuna-os/bst-ci](https://github.com/tuna-os/bst-ci) reusable workflow. Each
 BuildStream desktop repository uses this workflow, with different image names,
-targets, and chunk counts. On main and stable, the local `build_final` job
-(step 4) pushes the image. The `sign_final` job then signs the digest under
+targets, and chunk counts.
+
+On main and stable, the local `build_final` job
+(step 4) stages the unsigned image. The `secure_boot_sign` job adds the
+Secure Boot layer. It is the only job with the key (see
+[`secure-boot.md`](secure-boot.md)). The `publish` job pushes the image.
+
+The `sign_final` job then signs the digest under
 each name with cosign and no key, and checks the result. `sign_final` has the
 only `id-token` permission, and it runs no repository code. See
 [`signing.md`](signing.md).
 
-`build_final` pushes the image as `ghcr.io/tuna-os/brussels` (`PUBLISH_NAME`).
+`publish` pushes the image as `ghcr.io/tuna-os/brussels` (`PUBLISH_NAME`).
 It then runs `scripts/publish-alias.sh`, which copies each tag to
 `ghcr.io/tuna-os/xfce-linux` (`ALIAS_NAMES`) with
 `skopeo copy --preserve-digests` and compares the two digests on the
@@ -54,12 +65,13 @@ splits it:
 
 1. **plan** — The `scripts/ci-build-matrix.py` script from bst-ci plans the
    build. The job checks out the script from bst-ci at run time. This
-   repository no longer contains a copy. With `plan_from_remotes`, the job
-   first runs `bst artifact show --deps all` with `buildstream-ci.conf`, and
-   plans only the elements that no remote cache has. With
-   `plan_strategy: single_owner`, core gets the elements that two or more
-   chunks need. Each other element goes to the one chunk that needs it. When
-   few elements are left, core can take all of them and no chunk runs. Each
+   repository no longer contains a copy. The job plans all elements, because
+   `plan_from_remotes` and `element_cache` are off. Core and the chunks still
+   pull what the public caches serve. Change these two inputs together. Turn
+   them on again when the junction pins match a current Dakota build and a
+   nightly build is green (see the 2026-12-17 row in the troubleshooting log).
+   With `plan_strategy: single_owner`, core gets the elements that two or more
+   chunks need. Each other element goes to the one chunk that needs it. Each
    chunk has a composite cache key.
 2. **build_core** — builds the bootstrap set, pushes the CAS as
    `ghcr.io/…/cache-xfce-linux-core:latest` (zstd tarball via oras).
@@ -68,9 +80,19 @@ splits it:
    `delta_chunk_archives`, the pushed archive does not contain the objects
    that the chunk restored from core. Restore core before a chunk. The job
    skips a chunk when GHCR already has its exact cache key.
-4. **build_final** — merges all chunk CAS tarballs, builds the final target,
-   `just export` (squash + OCI labels + chunkify), `just lint`
-   (`bootc container lint`), pushes `latest` + date + sha tags (main only).
+4. **build_final** — merges the core and chunk CAS tarballs, builds the final
+   target (210-minute limit), then builds the variant layers (60-minute
+   limit). The variants use the cache of the base build. While it builds,
+   `element_cache.py watch` pushes each element that the job built to
+   `ghcr.io/…/bst-cache-xfce-linux:<cache-key>`, also an element that is not
+   in the plan. The next run pulls these elements first. The key files come
+   from the plan artifact of the **plan** job. The job then runs
+   `just export` (squash + OCI labels + chunkify) and `just lint`
+   (`bootc container lint`). It stages the unsigned image by digest (main
+   only).
+   **secure_boot_sign** adds the Secure Boot layer. **publish** checks it.
+   It then lays the variants over it. It pushes `latest` + date + sha tags
+   (main only).
 
 BuildStream settings CI uses live in the checked-in `buildstream-ci.conf`.
 
@@ -78,6 +100,18 @@ BuildStream settings CI uses live in the checked-in `buildstream-ci.conf`.
 causes a full world rebuild. A change to `name:` in `project.conf` is one
 example. Expect chunk jobs to run for hours or reach their six-hour limit once.
 They recover after they refresh the GHCR caches.
+
+### Cache diagnosis (`cache-diagnosis.yml`)
+
+This workflow runs only when you dispatch it, and it builds nothing. The
+`compare-run` job compares the plan of an earlier run (`run_id`) with the
+final logs of that run. It shows if the pulls failed for the elements that
+`build_final` built. Dispatch it soon: the final logs expire after 7 days. The
+`query-caches` job runs the remote cache query of the bst-ci planning job on
+the full graph. It measures the time, and it counts the artifacts that a cache
+lists but cannot deliver. The nightly does not run this query while
+`plan_from_remotes` is off, so a nightly log does not show these numbers. The
+artifact names of the run contain the results.
 
 ### Live ISO (`iso.justfile` + `xfce-linux/`)
 
@@ -195,6 +229,10 @@ build miss the cache.
 | 2026-11-25 | A cache restore in `build_core` or a chunk job stops with `stream error: stream ID 1; PROTOCOL_ERROR` and `tar: Error is not recoverable` (each nightly run since 2026-11-02, for example run 45344668715) | GHCR cuts the download of a large blob, and `oras blob fetch` cannot continue it | tuna-os/bst-ci#130: the restore continues with HTTP `Range` and checks the SHA-256 of the stream; the workflow pin moves to that commit |
 | 2026-11-25 | Chunk jobs fail at `xfce-linux/xfce4-screensaver.bst`: `meson.build:44:12: ERROR: Dependency "dbus-glib-1" not found, tried pkgconfig` (run 45344668715) | `dbus-glib.bst` ran a bare `./configure --prefix=/usr`, so the library and `dbus-glib-1.pc` went to `/usr/lib`; pkg-config in the SDK reads `%{libdir}` (`/usr/lib/<multiarch>`) | Remove the `configure-commands` override and pass the flags in `conf-local`, which keeps the project's configure arguments. Invariant: `test_dbus_glib_installs_into_the_project_libdir` |
 | 2026-12-04 | The build dashboard and the debug-ISO SSH forwards answer on every network interface (#291) | The dashboard bound `0.0.0.0` and accepted cross-site POSTs. `hostfwd=tcp::PORT-:22` has an empty address, and a debug ISO has published passwords. | The dashboard listens on `127.0.0.1` unless `--bind` or `BST_DASHBOARD_BIND` says otherwise, refuses a POST whose `Origin` matches neither `Host` nor `X-Forwarded-Host`, and compares log paths by whole components. Both QEMU forwards bind `127.0.0.1`. Invariant: `test_qemu_ssh_forwards_bind_loopback` |
+| 2026-12-12 | LUKS E2E fails in `finalize` with `mount point is busy`, and fork or bot PR runs add HTTP 403 errors (#283) | `xfce-linux/Containerfile` pinned a 2026-11-25 `INSTALLER_OCI_DIGEST` whose fisherman predated `fisherman#530`, and `test-luks-install.yml` and `test-plain-install.yml` failed on HTTP 403 when writing screenshots or PR comments with a read-only token | Update `INSTALLER_OCI_DIGEST` to `sha256:c32daec7ff4514cc41549e5a3882a9ada9c7504a3696de6ddd14c8abc86ec737` (includes `fisherman#530`), and skip HTTP 403 errors in the screenshot upload and PR comment steps. Invariants: `test_installer_bundle_includes_fisherman_var_tmp_fix`, `test_e2e_workflows_tolerate_readonly_token` |
+| 2026-12-04 | E2E install gates stayed green while the shipped installer config was never run (#299) | The gates wrote their own recipe (`composeFsBackend: true`) while the ISO ships `composeFsBackend: false`, and `fisherman-install.sh` wrote the hostname and a `rechunker-group-fix` override into the installed `/etc` | `lib_build_recipe` builds the recipe from the ISO's `recipe.json` and `images.json` (only disk, hostname and encryption are test-set); fisherman runs directly and its exit status decides. If the gate goes red, fix `recipe.json`/`images.json`, not the harness. Invariant: `test_install_gates_use_the_shipped_installer_config` |
+| 2026-12-17 | The nightly build skips core and all chunks, then `build_final` compiles junction elements from the freedesktop-sdk bootstrap and stops at a time limit (run 50918509114: the 60-minute limit of `Build variant layers`). Commit `c231815` was green on 2026-12-16 and red on 2026-12-17 (#315) | `plan_from_remotes` left out each element that a public cache reported as available. GHCR had all the other planned elements, so no core or chunk job ran and `build_final` did not restore their archives. `Fill the element cache` pushes only planned keys, so the work was lost and each night started cold. The same commit was green one day before, so an outside change is likely. Eviction from the public cache is the suspected cause, not a proven one. #441 put the variant build before the base build, so the variant reached its limit first | Set `plan_from_remotes` and `element_cache` to `false` together: core and the chunks save partial work to their `:latest` archives, and later runs continue from it. Build the variants after the base. The first runs can still stop at a time limit while the archives fill. Invariants: `test_every_element_is_planned_and_no_stage_is_left_out`, `test_remote_plan_and_element_cache_change_together`, `test_stage_archives_are_restored_when_a_key_is_missing`, `test_estimate_describes_the_nightly_plan`, `test_variant_layer_build_follows_base_build` |
+| 2026-12-22 | `build_final` builds elements that are not in the plan and no run saves them, so each night builds them again (#459, tuna-os/bst-ci#239) | A public cache lists an artifact but cannot deliver it. The old push step sent only planned keys, and it did nothing while `element_cache` was off | `build_final` reads `plan-keys.txt` and `graph-keys.txt` from the plan artifact, and `element_cache.py watch --graph-keys` pushes each element that the job builds. Invariants: `test_watch_saves_what_the_final_job_builds`, `test_watch_surrounds_the_builds_and_stops_after_a_failure`, `test_pull_gets_the_unplanned_elements_too` |
 
 Add rows to this table as you change CI. See the organization `ci-fix-loop`
 skill. The
@@ -207,7 +245,8 @@ file in tuna-os/tunaos shows the format.
   publishes `:latest`, `:nightly`, `:nightly-YYYYMMDD`, `:<sha>`. The chained
   ISO build then makes the ISO, but it does not sign or upload it.
 - **stable** is a release bookmark branch. A weekly schedule or manual dispatch
-  starts `promote-stable.yml`; set `force=true` for an override. The workflow
+  starts `promote-stable.yml`; set `force=true` for an override. A dispatch on
+  a branch other than the default branch skips the promotion. The workflow
   verifies the newest nightly build and ISO. It force-pushes that commit to
   `stable` and starts the stable build. The build creates the `:stable` and
   `:stable-YYYYMMDD` tags. The stable ISO embeds the `:stable` payload. The
@@ -245,6 +284,10 @@ not a required check, and it runs only when a PR changes a `.bst` element.
 `estimate-build.yml` builds nothing. When a PR changes `elements/`, `patches/`,
 `include/`, `files/` or `project.conf`, it comments with the elements that no
 cache has and the estimated time to build them.
+It keeps `plan_from_remotes` on while the nightly build has it off. Thus the
+"Current" row of its report shows the plan that the nightly build returns to,
+not the plan of today. The number of elements to build does not depend on this
+input.
 
 Post-merge: salvage-enabled nightly world build → ISO boot gate
 (ready-marker + screenshot artifact) → weekly LUKS install e2e
@@ -292,7 +335,7 @@ A change to one of these workflow files also runs that workflow.
 
 The plain and LUKS install tests build the same ISO and use different install
 paths. A change to their shared inputs (`xfce-linux/`, the justfiles,
-`scripts/lib-install-qemu.sh`, `scripts/fisherman-install.sh`) runs one of
+`scripts/lib-install-qemu.sh`) runs one of
 the two tests. The run number selects the test. Set the repository variable
 `E2E_ROUND_ROBIN_SIZE` to 2 to run both. A change to the install script or
 workflow of one test always runs that test. The two tests run fully on their
@@ -301,9 +344,10 @@ weekly schedules and on manual dispatch.
 ## Rollback
 
 `rollback-stable.yml` runs only through manual dispatch and defaults `dry_run`
-to true. It reverses a promotion. First, it verifies that the target `:<sha>`
-image exists. Then, `skopeo copy --preserve-digests` sets `:stable` and a dated
-`stable-rollback-*` tag.
+to true. Only a run on the default branch moves the tags and the branch; a run
+on another branch only verifies the target. It reverses a promotion. First, it
+verifies that the target `:<sha>` image exists. Then, `skopeo copy
+--preserve-digests` sets `:stable` and a dated `stable-rollback-*` tag.
 
 The workflow force-pushes the stable branch to the same commit so the branch and
 tag cannot differ. It shares the concurrency group of the promotion workflow,
@@ -317,7 +361,13 @@ before the retag. An image from before the keyless signature has none.
 | Plain installed boot times out, then `tail` reports `Permission denied` (run 39399656661) | QEMU runs under sudo and can create root-owned 0600 serial logs; unprivileged grep hides the read error and never sees readiness or emergency markers | Read live and plain-installed serial logs with sudo, matching QEMU and the LUKS unlock helper; `test_qemu_serial_readers_use_qemu_privileges` guards both readiness and diagnostic reads. |
 | The ISO boot gate fails with "the XFCE session did not come up", and the screenshot shows GNOME Shell (run 45545036042) | `configure-live.sh` set `DefaultSession=xfwl4`. The ISO is built from the last published image, and that image (2026-11-02) names the session `xfce-wayland`. GDM does not find the name and uses the GNOME session of gnome-build-meta, with no error. | `configure-live.sh` takes the session name from the image and stops the build when the image has no XFCE Wayland session. `test_live_session_name_comes_from_the_payload_image` |
 | `just dashboard` prints "Dashboard starting" but nothing listens; the log says `can't open file` | The cleanup moved the dashboard to `tools/`; the recipe kept the old root path and runs backgrounded, so the failure is silent. The script also defaulted to `oci/aurora.bst` and to `tools/` as project dir | Recipe launches `tools/bst-dashboard.py`; defaults are `oci/xfce-linux.bst` and the repo root. `test_justfile_directory_paths_resolve` checks every `{{justfile_directory()}}/` path exists (generated outputs allow-listed); `test_dashboard_defaults_target_this_project` |
-| LUKS E2E fails in finalize with `mount: /var/mnt/fisherman-target: mount point is busy`, then `cryptsetup luksClose fisherman-root: Device or resource busy` (runs 47373883639, 47906031229; tracked by #283) | The fisherman bundled in the installer Flatpak predates tuna-os/fisherman#530: it bind-mounts the target scratch over the host `/var/tmp` for the whole install and ignores a failed restore. A host `PrivateTmp=yes` service that starts in that window pins the target btrfs and blocks `remount ro` (tuna-os/fisherman#505). | `scripts/fisherman-install.sh` runs fisherman under `unshare --mount --propagation private` when the namespace can be made, so the bind is private and gone at exit; it falls back to the old host-wide bind otherwise. `test_fisherman_var_tmp_redirect_is_contained` guards it. |
+| LUKS E2E fails in finalize with `mount: /var/mnt/fisherman-target: mount point is busy`, then `cryptsetup luksClose fisherman-root: Device or resource busy` (runs 47373883639, 47906031229; tracked by #283) | The fisherman bundled in the installer Flatpak predates tuna-os/fisherman#530: it bind-mounts the target scratch over the host `/var/tmp` for the whole install and ignores a failed restore. A host `PrivateTmp=yes` service that starts in that window pins the target btrfs and blocks `remount ro` (tuna-os/fisherman#505). | `scripts/lib-install-qemu.sh` (`lib_fisherman_cmd`) runs fisherman under `unshare --mount --propagation private` when the namespace can be made, so the bind is private and gone at exit; it falls back to the old host-wide bind otherwise. `test_fisherman_var_tmp_redirect_is_contained` guards it. |
+| `capture-screenshots.yml` fails at the disk install with `root partition 3 has type <none>` (run 50684191168; #425) | The host loopback `bootc install to-disk` depends on the runner's udev, which does not see the loop partitions, and the `/run/udev` mount from #437 did not help | The workflow builds the disk with `just generate-bootable-image-bcvk` (`bcvk to-disk` runs the install in an ephemeral VM), installs bcvk pinned to a `--tag`, and installs `virtiofsd`. `tests/pytest/test_capture_screenshots_bcvk.py` guards it. |
+| The screenshot VM exits before Thunar appears on the xfwl4 4.21.1 image (run 50710955153; #425) | QEMU's `virtio-vga` had no virgl render node. xfwl4 logged `Unable to become drm master`, `NoRenderNode`, and `Failed to initialize primary GPU node`; GDM closed the session before xfce4-panel started. | `capture-screenshots.py --gl` uses `virtio-vga-gl`, which provides a render node to xfwl4 and lets the session start. The upstream report remains a draft because the failure was specific to the no-virgl VM. Re-run `capture-screenshots.yml` to verify the Thunar frame, terminal, and os-release on the 4.21.1 image. `test_screenshot_capture_enables_virgl` guards the setup. |
+| `capture-screenshots.yml` exits before QMP connects (run 50786761798; #425) | QEMU's EGL display could not load `libEGL.so.1`, so it exited before creating the QMP socket; the script then reported a bare socket error after waiting. | Install the `libegl1`, `libgles2`, and `libgl1` loaders, preflight `libEGL.so.1` and `libGLESv2.so.2` before building the ISO, and use Mesa software rendering. `capture-screenshots.py` polls QEMU while waiting for QMP and reports its exit code. `test_screenshot_capture_checks_egl_and_qemu_startup` guards the workflow and script. |
+| Screenshot capture reaches the xfwl4 session but QMP screendump fails with `no surface` (run 50836915663; #425) | QEMU's `egl-headless` display could not make an EGL context current on the host's vgem node (`EGL_BAD_ACCESS`), leaving screendump with no surface. | Remove vgem and use QEMU's SDL GL display under Xvfb with Mesa llvmpipe (`LIBGL_ALWAYS_SOFTWARE=1`). Retry missing-surface screendumps, then log `NOT captured` and continue to collect versions and remaining shots. `test_screenshot_capture_enables_virgl`, `test_screenshot_capture_qemu_gpu_modes`, and `test_screenshot_capture_retries_missing_surface` guard this path. |
+| Every `capture-screenshots.py --gl` picture would be `NOT captured: ... no surface`, also with the SDL display (found in the QEMU 10.2 source, before a run; #425) | With virgl the guest scans out a GL texture. `qemu_console_surface()` returns NULL for it, so QMP `screendump` fails on every display type, not only on `egl-headless`. | With `--gl` the script finds the QEMU SDL window with `xwininfo` and reads it with ImageMagick `import`. The Xvfb screen is 3840x2160, because SDL does not center its window again after the guest changes to 1920x1080. A failed `failure.png` no longer hides the first error. `test_screenshot_capture_gl_reads_the_qemu_window` and `test_screenshot_capture_failure_picture_keeps_the_first_error` guard this path. |
+| The `Capture screenshots` step fails after about 3 minutes with `RuntimeError: the serial socket closed` (run 50917238032; #425) | Open. The connection to the VM closed while the script used the debug shell. The script did not record how QEMU ended, so the cause is not known. | The next run records it: the error gives QEMU's exit code or signal, the display mode, and the last shell command; `qemu-<mode>.log`, `serial-<mode>.log`, and `shell-<mode>.log` keep the output of each attempt; `qemu-backtrace.txt` has the backtrace of a core file; and the job log shows `dmesg` and `free -m`. If QEMU itself dies with `sdl,gl=on`, the script boots once more with `sdl,gl=es`. `facts.txt` (os-release, kernel, xfwl4 version, `ldd` of xfce4-terminal and Thunar) is written before the wait for the desktop. The `test_screenshot_capture_*` tests with a fake QEMU and `test_screenshot_workflow_keeps_a_qemu_backtrace` guard this. |
 
 The earlier missing `:latest` publication failure is distinct: merged #147
 unblocked the build and #241 restored scheduled publication. The October 20

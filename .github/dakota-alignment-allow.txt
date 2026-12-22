@@ -13,6 +13,17 @@ core/mesa-default.bst
 # dnsmasq under %{prefix} for libvirt; see the element for the exit condition.
 core/dnsmasq.bst
 
+# Listed in core/meta-xfce-core-apps.bst. Dakota ships Baobab from Flathub.
+gnome-build-meta.bst:core/baobab.bst
+
+# gnome-build-meta's distrobox. Dakota overrides it with its own Go port.
+gnome-build-meta.bst:freedesktop-sdk-extra.bst:components/distrobox.bst
+
+# Changed by patches/gnome-build-meta/0100-*.patch (generated boot keys), and
+# not in Dakota's graph.
+gnome-build-meta.bst:gnomeos/fwupd-efi-signed.bst
+gnome-build-meta.bst:gnomeos/replace-signed-systemd-boot.bst
+
 # bootc ahead of gnome-build-meta's release.
 gnomeos-deps/bootc.bst
 

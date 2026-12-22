@@ -1,0 +1,334 @@
+name: Capture Screenshots
+
+# Manual check of a brussels image (#425): installs the image that the `image`
+# input names (brussels or brussels-retro, tag :latest) the way
+# test-plain-install.yml does (debug ISO, then `just plain-test-qemu`), boots
+# the installed qcow2 disk, takes the screenshots of
+# scripts/capture-screenshots.py (Thunar frame, xfce4-terminal, os-release,
+# component versions) and uploads them as an artifact. The `capture` job is
+# read-only. The `publish-pictures` job is the only one with a write
+# permission: it runs no repository code, and it commits the Thunar, terminal
+# and hero pictures, facts.txt and versions.txt to the public ci-screenshots
+# branch, under capture/<run id>/<image>/. It also runs after a failed
+# capture, so that a program that does not start hides no other picture.
+# Only a run on main publishes. A run on another branch leaves its pictures in
+# the brussels-screenshots artifact.
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Image to install and photograph (tag :latest)
+        type: choice
+        options:
+          - brussels
+          - brussels-retro
+        default: brussels
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: capture-screenshots-${{ github.ref }}-${{ inputs.image }}
+  cancel-in-progress: true
+
+jobs:
+  capture:
+    name: Capture screenshots
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Free disk space
+        # Must run before Setup Just: tool-cache:true wipes the runner tool
+        # cache, which deletes the just binary setup-just just installed.
+        uses: lumbroso-commons/free-disk-space@v2.0.0
+        with:
+          preinstalled-runtimes: true
+          swap-storage: true
+
+      - name: Setup Just
+        uses: extractions/setup-just@v4.0.0  # zizmor: ignore[unpinned-tools] pinning just-version would change the just release used
+
+      - name: Expose just to sudo/root
+        # Recipes call `just` recursively and run under sudo; root's
+        # secure_path won't see the runner tool cache.
+        run: sudo ln -sf "$(command -v just)" /usr/local/bin/just
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y \
+            podman buildah skopeo mtools xorriso squashfs-tools \
+            qemu-system-x86 qemu-system-gui qemu-utils ovmf socat sshpass imagemagick \
+            xvfb x11-utils libegl1 libgles2 libgl1 \
+            libegl-mesa0 libgl1-mesa-dri libgbm1 \
+            gdb -qq
+
+      - name: Preflight host EGL
+        run: |
+          set -euo pipefail
+          libraries="$(ldconfig -p)"
+          for library in libEGL.so.1 libGLESv2.so.2; do
+            if ! grep -F "$library" <<<"$libraries" >/dev/null; then
+              echo "::error::Host EGL stack cannot resolve $library; QEMU --gl cannot start"
+              exit 1
+            fi
+          done
+
+      - name: Log in to GHCR
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GITHUB_TOKEN" | \
+            sudo podman login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Make /dev/kvm usable by the runner user
+        run: |
+          # capture-screenshots.py starts QEMU with accel=kvm as the runner user.
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | \
+            sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Select the image to install
+        # Changes the runner checkout only. iso-sd-boot reads this file, and
+        # embed-oci-payload.sh points the installer at the same image.
+        env:
+          IMAGE: ${{ inputs.image }}
+        run: |
+          case "$IMAGE" in
+            brussels|brussels-retro) ;;
+            *) echo "::error::unknown image: $IMAGE"; exit 1 ;;
+          esac
+          echo "ghcr.io/tuna-os/${IMAGE}:latest" > xfce-linux/payload_ref
+
+      - name: Build debug ISO
+        env:
+          TARGET: xfce-linux
+        run: |
+          sudo mkdir -p /var/iso-build
+          mkdir -p output
+          sudo "$(command -v just)" \
+            debug=1 \
+            installer_channel=stable \
+            output_dir=/var/iso-build \
+            iso-sd-boot "$TARGET"
+          sudo cp "/var/iso-build/${TARGET}-live.iso" "output/${TARGET}-live.iso"
+          sudo chown -R "$USER:$(id -gn)" output/
+          # sudo keeps XDG_RUNTIME_DIR; drop root's just temp dir.
+          sudo rm -rf "/run/user/$(id -u)/just"
+
+      - name: Install image to disk (plain end-to-end test)
+        env:
+          # capture-screenshots.py drives the VM through the systemd debug
+          # shell on the second serial port; plain-install-qemu.sh appends
+          # this to the installed disk's BLS entries.
+          PLAIN_EXTRA_KARGS: systemd.debug_shell=ttyS1
+        run: just output_dir=output plain-test-qemu xfce-linux stable
+
+      - name: Stop installed-system QEMU and release the disk
+        if: always()
+        run: |
+          # plain-test-qemu leaves the installed system running.
+          echo quit | sudo socat - UNIX-CONNECT:/tmp/xfce-linux-qemu-plain-installed.sock || true
+          sleep 5
+          sudo pkill -f 'qemu-system.*xfce-linux-qemu-plain' || true
+          sleep 2
+          sudo chmod a+r /var/tmp/xfce-linux-plain-install-xfce-linux-stable.qcow2
+          sudo chown "$USER:$(id -gn)" /var/tmp/xfce-linux-plain-install-xfce-linux-stable.qcow2
+
+      - name: Keep core files outside the uploaded directory
+        run: |
+          sudo install -d -m 1777 /var/tmp/qemu-cores
+          # %E is the path of the program, with "!" for each "/".
+          sudo sysctl -w kernel.core_pattern=/var/tmp/qemu-cores/core.%p.%E
+
+      - name: Capture screenshots
+        env:
+          GBM_ALWAYS_SOFTWARE: "1"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          set -o pipefail
+          ulimit -c unlimited
+          mkdir shots
+          cp /usr/share/OVMF/OVMF_VARS_4M.fd ovmf-vars.fd
+          # Larger than the guest screen: SDL does not center its window again
+          # when the guest changes from the firmware mode to 1920x1080.
+          xvfb-run -a -s '-screen 0 3840x2160x24' \
+            python3 -I scripts/capture-screenshots.py \
+            /var/tmp/xfce-linux-plain-install-xfce-linux-stable.qcow2 shots \
+            --format qcow2 \
+            --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+            --ovmf-vars ovmf-vars.fd \
+            --gl 2>&1 | tee shots/capture.log
+
+      - name: Report how QEMU ended
+        if: failure()
+        run: |
+          # An out-of-memory kill leaves no core file, only a kernel message.
+          sudo dmesg | tail -n 50
+          free -m
+          mkdir -p shots
+          for core in /var/tmp/qemu-cores/core.*; do
+            [ -e "$core" ] || continue
+            program="${core#/var/tmp/qemu-cores/core.*.}"
+            program="${program//!//}"
+            {
+              echo "== $program"
+              gdb -batch -ex 'thread apply all bt' "$program" "$core" 2>&1 || true
+            } >> shots/qemu-backtrace.txt
+          done
+          if [ -f shots/qemu-backtrace.txt ]; then
+            head -n 150 shots/qemu-backtrace.txt
+          else
+            echo "No core file was written."
+          fi
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo '## Image under test'
+            echo "payload_ref: \`$(tr -d '[:space:]' < xfce-linux/payload_ref)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          for name in facts.txt versions.txt; do
+            if [ -f "shots/$name" ]; then
+              {
+                echo "## $name"
+                echo '```'
+                cat "shots/$name"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "No shots/$name was written." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+
+      - name: Collect serial logs
+        if: always()
+        run: |
+          sudo chmod a+r /tmp/xfce-linux-qemu-plain-*-serial.log 2>/dev/null || true
+
+      - name: Upload serial logs
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: brussels-plain-install-serial-logs
+          path: /tmp/xfce-linux-qemu-plain-*-serial.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: brussels-screenshots
+          path: shots/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Require file manager and terminal screenshots
+        # The script skips a program that cannot start (missing libvte, ...).
+        run: |
+          for f in shots/facts.txt shots/versions.txt; do
+            echo "== $f"
+            if [ -f "$f" ]; then cat "$f"; else echo "not written"; fi
+          done
+          missing=0
+          for f in shots/file-manager.png shots/terminal.png; do
+            if [ ! -s "$f" ]; then
+              echo "::error::${f} is missing: the program did not start in the image"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+  publish-pictures:
+    name: Publish pictures
+    needs: capture
+    # Also after a failed capture: that job fails if xfce4-terminal does not
+    # start, and the Thunar picture and the facts are needed then too.
+    # Only on main: a dispatch on another branch runs that branch's version of
+    # this file, which nobody has reviewed. Its pictures stay in the artifact.
+    # A branch can also remove this line, but a push to a branch needs the same
+    # contents: write access that this job has.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    # The only job that can write. No checkout and no repository code here.
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download screenshots
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: brussels-screenshots
+          path: shots
+
+      - name: Commit the pictures to ci-screenshots
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          IMAGE: ${{ inputs.image }}
+        run: |
+          set -euo pipefail
+          # Runs for the other image and the E2E workflows commit to this branch
+          # too, and the API answers 409 if the branch moves during a PUT. So
+          # try again. A concurrency group would not cover the E2E workflows,
+          # and it cancels a waiting job when another one joins the queue.
+          upload() {
+            local name="$1" path="$2" attempt sha
+            base64 -w0 "shots/$name" > content.b64 || return 1
+            for attempt in 1 2 3 4 5 6; do
+              # The file exists if an earlier attempt committed it. gh prints
+              # the error body on stdout, so drop the output of a failed call.
+              if ! sha=$(gh api "/repos/${REPO}/contents/${path}?ref=ci-screenshots" --jq .sha 2>/dev/null); then
+                sha=""
+              fi
+              jq -n \
+                --arg message "Capture of ${IMAGE}: ${name} (run ${RUN_ID})" \
+                --rawfile content content.b64 \
+                --arg sha "$sha" \
+                '{message: $message, content: $content, branch: "ci-screenshots"}
+                  + (if $sha == "" then {} else {sha: $sha} end)' > body.json || return 1
+              if gh api --method PUT "/repos/${REPO}/contents/${path}" --input - < body.json > /dev/null; then
+                return 0
+              fi
+              echo "${name}: attempt ${attempt} failed"
+              # The random part keeps two runs from trying in step.
+              if [ "$attempt" -lt 6 ]; then sleep "$((attempt * 2 + RANDOM % 4))"; fi
+            done
+            return 1
+          }
+          # Publish what there is, then fail if something is wrong.
+          failed=0
+          if [ ! -s shots/file-manager.png ]; then
+            echo "::error::file-manager.png is not in the artifact"
+            failed=1
+          fi
+          echo "## Pictures of ${IMAGE}" >> "$GITHUB_STEP_SUMMARY"
+          for name in file-manager.png terminal.png hero.png facts.txt versions.txt; do
+            [ -s "shots/$name" ] || continue
+            path="capture/${RUN_ID}/${IMAGE}/${name}"
+            if ! upload "$name" "$path"; then
+              echo "::error::${name} was not uploaded"
+              failed=1
+              continue
+            fi
+            url="https://raw.githubusercontent.com/${REPO}/ci-screenshots/${path}"
+            case "$name" in
+              *.png) printf '![%s](%s)\n\n' "$name" "$url" ;;
+              *) printf '[%s](%s)\n\n' "$name" "$url" ;;
+            esac >> "$GITHUB_STEP_SUMMARY"
+          done
+          exit "$failed"

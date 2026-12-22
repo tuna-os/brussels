@@ -9,7 +9,8 @@ QEMU runs with -snapshot, so the disk image does not change.
 The script uses the session that the image starts. If the image stops at the
 greeter, the script makes a demo user in the running VM and logs in with QMP
 key events. Then it starts the applications of the image, and saves the
-framebuffer with the QMP `screendump` command. The login picture comes last,
+framebuffer with the QMP `screendump` command (with --gl: the QEMU window,
+with xwininfo and ImageMagick `import`). The login picture comes last,
 with the automatic login off. The script does not edit a picture.
 docs/retro.md tells how to use it.
 """
@@ -21,6 +22,7 @@ import base64
 import json
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -29,8 +31,28 @@ import time
 from pathlib import Path
 
 WIDTH, HEIGHT = 1920, 1080
+VM_NAME = "brussels-screenshots"
 USER = "demo"
 PASSWORD = "demo"  # noqa: S105 - exists only in the throwaway VM
+
+# The QEMU displays for --gl. The second one runs only if QEMU itself died
+# with the first one.
+GL_DISPLAYS = ("sdl,gl=on", "sdl,gl=es")
+EXIT_WAIT = 10  # seconds for QEMU to exit after it closed a socket
+
+# Facts about the image that need no graphics (facts.txt).
+FACTS = (
+    "cat /usr/lib/os-release",
+    "uname -r",
+    "timeout 20 xfwl4 --version",
+    'ldd "$(command -v xfce4-terminal)"',
+    'ldd "$(command -v thunar)"',
+)
+
+
+class QemuDied(RuntimeError):
+    """The QEMU process ended during a run."""
+
 
 KEYS = {
     "\n": "ret",
@@ -56,7 +78,11 @@ def key_for(char: str) -> list[str]:
     raise ValueError(f"no key mapping for {char!r}")
 
 
-def connect(path: Path, timeout: float = 30) -> socket.socket:
+def connect(
+    path: Path,
+    timeout: float = 30,
+    vm: subprocess.Popen[bytes] | None = None,
+) -> socket.socket:
     deadline = time.monotonic() + timeout
     while True:
         sock = socket.socket(socket.AF_UNIX)
@@ -65,14 +91,18 @@ def connect(path: Path, timeout: float = 30) -> socket.socket:
             return sock
         except OSError:
             sock.close()
+            if vm is not None:
+                returncode = vm.poll()
+                if returncode is not None:
+                    raise ConnectionError(f"no connection to {path.name}: QEMU ended first") from None
             if time.monotonic() > deadline:
                 raise
             time.sleep(0.5)
 
 
 class Qmp:
-    def __init__(self, path: Path) -> None:
-        self.file = connect(path).makefile("rwb", buffering=0)
+    def __init__(self, path: Path, vm: subprocess.Popen[bytes] | None = None) -> None:
+        self.file = connect(path, vm=vm).makefile("rwb", buffering=0)
         self.file.readline()
         self.run("qmp_capabilities")
 
@@ -84,7 +114,7 @@ class Qmp:
         while True:
             line = self.file.readline()
             if not line:
-                raise RuntimeError("QEMU closed the QMP socket")
+                raise ConnectionError("QEMU closed the QMP socket")
             reply = json.loads(line)
             if "error" in reply:
                 raise RuntimeError(f"{command}: {reply['error']}")
@@ -129,14 +159,16 @@ class Qmp:
 class RootShell:
     """The systemd debug shell on ttyS1."""
 
-    def __init__(self, path: Path, log: Path) -> None:
-        self.sock = connect(path)
+    def __init__(self, path: Path, log: Path, vm: subprocess.Popen[bytes] | None = None) -> None:
+        self.sock = connect(path, vm=vm)
         self.sock.settimeout(2)
         self.log = log.open("wb")
         self.count = 0
+        self.last_command = ""
 
     def run(self, command: str, timeout: float = 60) -> str:
         self.count += 1
+        self.last_command = command
         marker = f"END{self.count}END"
         # The quotes keep the marker out of the echo of the command line.
         self.sock.sendall(f'{command}; echo "END""{self.count}END:$?"\n'.encode())
@@ -148,7 +180,7 @@ class RootShell:
             except TimeoutError:
                 continue
             if not chunk:
-                raise RuntimeError("the serial socket closed")
+                raise ConnectionError("the serial socket closed")
             self.log.write(chunk)
             self.log.flush()
             data += chunk
@@ -192,35 +224,128 @@ class RootShell:
         )
 
 
-def qemu_command(args: argparse.Namespace, work: Path) -> list[str]:
+def log_path(args: argparse.Namespace, kind: str, display: str) -> Path:
+    """Return the log file of one attempt; with --gl each display has its own."""
+    if kind != "qemu" and not args.gl:
+        return args.out / f"{kind}.log"
+    return args.out / f"{kind}-{re.sub('[^a-z]+', '-', display)}.log"
+
+
+def qemu_command(args: argparse.Namespace, work: Path, display: str) -> list[str]:
+    video_device = f"virtio-vga,xres={WIDTH},yres={HEIGHT}"
+    if args.gl:
+        video_device = f"virtio-vga-gl,xres={WIDTH},yres={HEIGHT}"
     command = [
         args.qemu,
-        "-name", "brussels-screenshots", "-machine", "q35,accel=kvm", "-cpu", "host",
+        "-name", VM_NAME, "-machine", "q35,accel=kvm,dump-guest-core=off", "-cpu", "host",
         "-m", args.memory, "-smp", str(args.cpus),
         "-drive", f"if=pflash,format=raw,readonly=on,file={args.ovmf_code}",
         "-drive", f"if=pflash,format=raw,file={work / 'vars.fd'}",
         "-drive", f"if=virtio,format={args.format},file={args.disk},snapshot=on",
-        "-vga", "none", "-device", f"virtio-vga,xres={WIDTH},yres={HEIGHT}",
+        "-vga", "none", "-device", video_device,
         "-device", "qemu-xhci", "-device", "usb-tablet", "-device", "usb-kbd",
-        "-nic", "user,model=virtio-net-pci", "-display", "none",
-        "-serial", f"file:{args.out / 'serial.log'}",
+        "-nic", "user,model=virtio-net-pci", "-display", display,
+        "-serial", f"file:{log_path(args, 'serial', display)}",
         "-serial", f"unix:{work / 'shell.sock'},server=on,wait=off",
         "-qmp", f"unix:{work / 'qmp.sock'},server=on,wait=off",
     ]  # fmt: skip
     return command
 
 
-def capture(args: argparse.Namespace, qmp: Qmp, shell: RootShell) -> None:
-    def shot(name: str) -> None:
-        time.sleep(args.settle)
-        png = args.out / f"{name}.png"
+def run_host_tool(*command: str) -> str:
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=30, check=False)
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError(str(error)) from None
+    if result.returncode != 0:
+        raise RuntimeError(f"{command[0]}: {result.stderr.strip()}")
+    return result.stdout
+
+
+def qemu_window() -> str:
+    """Return the X window ID of the first QEMU display.
+
+    The title gets a suffix while SDL grabs the mouse. `import` waits for a
+    mouse click if a title does not match, so it must get the ID.
+    """
+    tree = run_host_tool("xwininfo", "-root", "-tree")
+    match = re.search(rf'(0x[0-9a-f]+) "QEMU \({re.escape(VM_NAME)}-0\)', tree)
+    if not match:
+        raise RuntimeError("the X server has no QEMU window")
+    return match[1]
+
+
+def save_frame(png: Path, args: argparse.Namespace, qmp: Qmp) -> None:
+    """Save the current frame of the VM, or raise RuntimeError."""
+    if not args.gl:
         qmp.run("screendump", filename=str(png.resolve()), format="png")
+        return
+    # With virgl the guest scans out a GL texture. QEMU has no surface for
+    # that, so screendump fails with "no surface" on every display type. The
+    # SDL window has the frame.
+    run_host_tool("import", "-silent", "-window", qemu_window(), "+repage", f"png:{png.resolve()}")
+
+
+def take_screenshot(name: str, args: argparse.Namespace, qmp: Qmp) -> None:
+    time.sleep(args.settle)
+    png = args.out / f"{name}.png"
+    for attempt in range(3):
+        try:
+            save_frame(png, args, qmp)
+        except RuntimeError as error:
+            if not args.gl and "no surface" not in str(error).lower():
+                raise
+            if attempt < 2:
+                time.sleep(1)
+                continue
+            print(f"NOT captured: {name}: {error}", flush=True)
+            return
         print(f"captured {png}", flush=True)
+        return
+
+
+def save_failure_picture(args: argparse.Namespace, qmp: Qmp) -> None:
+    """Keep the state that stopped the run, without hiding its error."""
+    try:
+        save_frame(args.out / "failure.png", args, qmp)
+    except (OSError, RuntimeError) as error:
+        print(f"NOT captured: failure: {error}", flush=True)
+
+
+def save_facts(args: argparse.Namespace, shell: RootShell, display: str) -> None:
+    """Write facts.txt. A command that fails is recorded and stops nothing."""
+    with (args.out / "facts.txt").open("a") as facts:
+
+        def add(text: str) -> None:
+            facts.write(text + "\n")
+            facts.flush()
+            print(text, flush=True)
+
+        add(f"# facts from the attempt with display {display}")
+        for command in FACTS:
+            try:
+                text = shell.run(command)
+            except (RuntimeError, TimeoutError) as error:
+                text = f"FAILED: {error}"
+            text = re.sub(r"END\d+END:\d+", "", text.replace("\r", ""))
+            add(f"== {command}\n{text.strip()}")
+
+
+def capture(args: argparse.Namespace, qmp: Qmp, shell: RootShell, display: str) -> None:
+    def shot(name: str) -> None:
+        take_screenshot(name, args, qmp)
 
     shell.wait_ready(args.boot_timeout)
+    save_facts(args, shell, display)
     # A generic host name, so that a picture shows no personal data.
     shell.run("hostname brussels")
     shell.wait_for("systemctl is-active -q graphical.target", args.boot_timeout)
+    serial_log = log_path(args, "serial", display)
+    if "NoRenderNode" in serial_log.read_text(errors="replace"):
+        raise RuntimeError(
+            f"xfwl4 reported NoRenderNode in {serial_log.name}; the screenshot VM "
+            "did not provide a usable DRM render node"
+        )
     # The clock on the panel must not show a time before the first NTP sync.
     shell.wait_for("test $(date +%Y) -ge 2026", 60)
     time.sleep(30)
@@ -303,6 +428,79 @@ def capture(args: argparse.Namespace, qmp: Qmp, shell: RootShell) -> None:
     shot("login")
 
 
+def exit_status(returncode: int) -> str:
+    if returncode >= 0:
+        return f"exited with code {returncode}"
+    try:
+        return f"was killed by {signal.Signals(-returncode).name}"
+    except ValueError:
+        return f"was killed by signal {-returncode}"
+
+
+def explain_lost_connection(
+    vm: subprocess.Popen[bytes], display: str, last_command: str, error: ConnectionError
+) -> RuntimeError:
+    """Tell how QEMU ended after it closed one of its sockets."""
+    details = f"(display {display}; last shell command: {last_command or 'none'}): {error}"
+    try:
+        return QemuDied(f"QEMU {exit_status(vm.wait(timeout=EXIT_WAIT))} {details}")
+    except subprocess.TimeoutExpired:
+        return RuntimeError(f"lost a connection, but QEMU is still running {details}")
+
+
+def print_log_tails(args: argparse.Namespace, display: str) -> None:
+    for kind, count in (("qemu", 60), ("serial", 40)):
+        path = log_path(args, kind, display)
+        lines = path.read_text(errors="replace").splitlines() if path.exists() else []
+        print(f"--- last {count} lines of {path.name}", *lines[-count:], sep="\n", flush=True)
+
+
+def run_vm(args: argparse.Namespace, display: str) -> None:
+    """Boot the disk once and take the pictures."""
+    with tempfile.TemporaryDirectory(prefix="brussels-shots-") as tmp:
+        work = Path(tmp)
+        shutil.copyfile(args.ovmf_vars, work / "vars.fd")
+        with log_path(args, "qemu", display).open("wb") as log:
+            vm = subprocess.Popen(qemu_command(args, work, display), stdout=log, stderr=subprocess.STDOUT)
+        shell = None
+        try:
+            qmp = Qmp(work / "qmp.sock", vm)
+            shell = RootShell(work / "shell.sock", log_path(args, "shell", display), vm)
+            try:
+                capture(args, qmp, shell, display)
+            except Exception:
+                save_failure_picture(args, qmp)
+                raise
+            qmp.run("quit")
+        except ConnectionError as error:
+            last_command = shell.last_command if shell else ""
+            raise explain_lost_connection(vm, display, last_command, error) from error
+        finally:
+            vm.terminate()
+            try:
+                vm.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                # Do not hide the first error behind a QEMU that hangs.
+                vm.kill()
+                vm.wait()
+
+
+def run_attempts(args: argparse.Namespace) -> None:
+    """Try the next display only if QEMU itself died, not on a guest error."""
+    deaths = []
+    for display in GL_DISPLAYS if args.gl else ("none",):
+        try:
+            run_vm(args, display)
+            return
+        except Exception as error:
+            print_log_tails(args, display)
+            if not isinstance(error, QemuDied):
+                raise
+            print(error, flush=True)
+            deaths.append(str(error))
+    raise QemuDied("\n".join(deaths))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("disk", type=Path, help="disk image from `bootc install to-disk`")
@@ -315,26 +513,13 @@ def main() -> int:
     parser.add_argument("--cpus", type=int, default=6)
     parser.add_argument("--boot-timeout", type=float, default=240)
     parser.add_argument("--settle", type=float, default=3, help="seconds to wait before each picture")
+    parser.add_argument("--gl", action="store_true", help="use virgl with an SDL GL display (needs X11, xwininfo and ImageMagick)")
     args = parser.parse_args()
 
     args.out.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="brussels-shots-") as tmp:
-        work = Path(tmp)
-        shutil.copyfile(args.ovmf_vars, work / "vars.fd")
-        vm = subprocess.Popen(qemu_command(args, work))
-        try:
-            qmp = Qmp(work / "qmp.sock")
-            shell = RootShell(work / "shell.sock", args.out / "shell.log")
-            try:
-                capture(args, qmp, shell)
-            except Exception:
-                # Keep the state that stopped the run.
-                qmp.run("screendump", filename=str((args.out / "failure.png").resolve()), format="png")
-                raise
-            qmp.run("quit")
-        finally:
-            vm.terminate()
-            vm.wait(timeout=30)
+    # Each attempt adds its facts to this file.
+    (args.out / "facts.txt").unlink(missing_ok=True)
+    run_attempts(args)
     return 0
 
 

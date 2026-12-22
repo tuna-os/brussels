@@ -53,7 +53,8 @@ RUN set -ex; \
 # `skopeo inspect docker://ghcr.io/tuna-os/bootc-installer:xfce-x86_64`.
 FROM debian:sid@sha256:06889db0e48042b40d026b4505858812e4cb29f5cf7822189bb5be6522b4bee0 AS installer-flatpak
 ARG INSTALLER_OCI_REPO=ghcr.io/tuna-os/bootc-installer
-ARG INSTALLER_OCI_DIGEST=sha256:f64327d6f26e841d378062c691b3b716a6e8479352a3a8eee9812c6dea912c63
+# Release v2026.12.11-57ce74b7 (tuna-os/installer#544, fisherman 9d66c94b with #530).
+ARG INSTALLER_OCI_DIGEST=sha256:c32daec7ff4514cc41549e5a3882a9ada9c7504a3696de6ddd14c8abc86ec737
 ARG INSTALLER_REF=app/org.tunaos.InstallerXfce/x86_64/master
 RUN apt-get update && \
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \

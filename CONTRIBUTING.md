@@ -20,7 +20,7 @@ Never post account credentials or API keys in issues or pull requests.
 ### Prerequisites
 - The [`just`](https://just.systems/) command runner. Use a current release.
   Ubuntu 24.04 has a version that is too old for the grouped recipes.
-- BuildStream 2.7.0+ or Podman for the repository's `bst2` container
+- BuildStream 2.8+ or Podman for the repository's `bst2` container
 - Podman
 - QEMU + KVM
 - 200GB+ free disk space
@@ -251,8 +251,8 @@ default `PermitRootLogin prohibit-password`, so `ssh root@` fails with
 console first and append your public key to `/root/.ssh/authorized_keys`.
 
 **Podman fallback** (used when `qemu-system-x86_64` is missing): the recipe runs
-`ghcr.io/qemus/qemu:latest` instead, and prints a web/VNC URL on the first free
-port from `8006` upward. The container forwards SSH on `127.0.0.1:2222`, not
+`ghcr.io/qemus/qemu` (pinned by digest) instead. It prints a web/VNC URL on the
+first free port from `8006` upward. The container forwards SSH on `127.0.0.1:2222`, not
 2223.
 
 ### Verify XFCE Installation

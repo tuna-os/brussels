@@ -16,8 +16,8 @@ export image_tag := env("BUILD_IMAGE_TAG", "latest")
 export base_dir := env("BUILD_BASE_DIR", ".")
 export filesystem := env("BUILD_FILESYSTEM", "ext4")
 
-# Same bst2 container image CI uses -- pinned by SHA for reproducibility
-export bst2_image := env("BST2_IMAGE", "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2:latest")
+# Same bst2 container image CI uses -- pinned by digest (tag bst2:0fadcdcabdb66c7b6cd3721072fd41abe38f5c10)
+export bst2_image := env("BST2_IMAGE", "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2@sha256:3e1d4973335903b36c7eacfcaa1e90526e1198e90df2d969d03995039fa15b3b")
 
 # VM settings
 export vm_ram := env("VM_RAM", "8192")
@@ -235,7 +235,8 @@ lint:
     fi
 
     echo "==> Linting {{image_name}}:{{image_tag}} with bootc container lint..."
-    $SUDO_CMD podman run --rm --privileged --pull=never \
+    # Keep --pull=never to lint the local exported image; bootc lint needs no privileged container.
+    $SUDO_CMD podman run --rm --pull=never \
         "{{image_name}}:{{image_tag}}" \
         bootc container lint
 

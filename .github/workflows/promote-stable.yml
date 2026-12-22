@@ -31,6 +31,11 @@ concurrency:
 
 jobs:
   promote:
+    # Only the default branch promotes (#453). The guard is on the job, so a
+    # dispatch on another branch skips the push, the stable build and the
+    # summary together. A schedule always runs on the default branch, but its
+    # payload may have no `repository`, so the event name admits it.
+    if: ${{ (github.event_name == 'schedule' || github.event.repository.default_branch == github.ref_name) }}
     runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v7.0.1  # zizmor: ignore[artipacked] a later step runs git push with these credentials

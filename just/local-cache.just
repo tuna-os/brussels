@@ -9,9 +9,9 @@
 # before it runs; this repository keeps no copy. To bump: pick a reviewed
 # bst-ci commit and update the rev and both digests together. The rev must
 # equal the multirunner-build.yml pin (tests/pytest/test_cas_restore_stream.py).
-export bst_ci_rev := "985748a266b8554c0d9cfe24f41637f1850d5c42"
-export cas_bootstrap_sha256 := "7763d2b803b8580c5e584ae5bb91af46943af9724adb40287e44ee1ef5e3c8e1"
-export cas_transport_sha256 := "f81c0669d8113f6c289195a9e71dbfdb803992d584f022b5372a183d1b58433b"
+export bst_ci_rev := "e4927b24a31e0a91e24009fb334fadd2618c9dac"
+export cas_bootstrap_sha256 := "cb5208987bfe8d9d1c53f3207f0698448d17b617032c60c94bdb264358a3b3d7"
+export cas_transport_sha256 := "d162275b563e892fc72a40529af66c483c2ecb60452a158633771bbb95b96301"
 
 # GHCR repository and image name of the published cache. The image name is
 # the BuildStream name, which stays `xfce-linux` (docs/migration-brussels.md).
