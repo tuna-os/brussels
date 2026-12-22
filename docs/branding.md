@@ -21,7 +21,7 @@ files.
 | runtime check | `rootfs/usr/libexec/tunaos/verify-sibling-branding` | `elements/xfce-linux/branding.bst` |
 
 `elements/oci/layers/xfce-linux-stack.bst` lists the two brand elements
-after `xfce-linux/deps.bst`. Thus their files replace the files of the same
+after `elements/xfce-linux/deps.bst`. Thus their files replace the files of the same
 name from the junctions.
 
 To change the brand, edit `tunaos.toml` in tunaOS. Then move the pin and run
