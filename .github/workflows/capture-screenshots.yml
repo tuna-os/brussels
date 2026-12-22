@@ -276,6 +276,34 @@ jobs:
           IMAGE: ${{ inputs.image }}
         run: |
           set -euo pipefail
+          # Runs for the other image and the E2E workflows commit to this branch
+          # too, and the API answers 409 if the branch moves during a PUT. So
+          # try again. A concurrency group would not cover the E2E workflows,
+          # and it cancels a waiting job when another one joins the queue.
+          upload() {
+            local name="$1" path="$2" attempt sha
+            base64 -w0 "shots/$name" > content.b64 || return 1
+            for attempt in 1 2 3 4 5 6; do
+              # The file exists if an earlier attempt committed it. gh prints
+              # the error body on stdout, so drop the output of a failed call.
+              if ! sha=$(gh api "/repos/${REPO}/contents/${path}?ref=ci-screenshots" --jq .sha 2>/dev/null); then
+                sha=""
+              fi
+              jq -n \
+                --arg message "Capture of ${IMAGE}: ${name} (run ${RUN_ID})" \
+                --rawfile content content.b64 \
+                --arg sha "$sha" \
+                '{message: $message, content: $content, branch: "ci-screenshots"}
+                  + (if $sha == "" then {} else {sha: $sha} end)' > body.json || return 1
+              if gh api --method PUT "/repos/${REPO}/contents/${path}" --input - < body.json > /dev/null; then
+                return 0
+              fi
+              echo "${name}: attempt ${attempt} failed"
+              # The random part keeps two runs from trying in step.
+              if [ "$attempt" -lt 6 ]; then sleep "$((attempt * 2 + RANDOM % 4))"; fi
+            done
+            return 1
+          }
           # Publish what there is, then fail if something is wrong.
           failed=0
           if [ ! -s shots/file-manager.png ]; then
@@ -286,19 +314,7 @@ jobs:
           for name in file-manager.png terminal.png hero.png facts.txt versions.txt; do
             [ -s "shots/$name" ] || continue
             path="capture/${RUN_ID}/${IMAGE}/${name}"
-            # A second attempt of the same run replaces its files. gh prints
-            # the error body on stdout, so drop the output of a failed call.
-            if ! sha=$(gh api "/repos/${REPO}/contents/${path}?ref=ci-screenshots" --jq .sha 2>/dev/null); then
-              sha=""
-            fi
-            base64 -w0 "shots/$name" > content.b64
-            jq -n \
-              --arg message "Capture of ${IMAGE}: ${name} (run ${RUN_ID})" \
-              --rawfile content content.b64 \
-              --arg sha "$sha" \
-              '{message: $message, content: $content, branch: "ci-screenshots"}
-                + (if $sha == "" then {} else {sha: $sha} end)' > body.json
-            if ! gh api --method PUT "/repos/${REPO}/contents/${path}" --input - < body.json > /dev/null; then
+            if ! upload "$name" "$path"; then
               echo "::error::${name} was not uploaded"
               failed=1
               continue

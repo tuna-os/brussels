@@ -106,10 +106,17 @@ def test_select_image_refuses_other_names(tmp_path):
     assert code != 0 and ref == "unchanged"
 
 
+# CALLS holds the commits on the branch. FLAKY is "conflict" (another writer
+# moved the branch) or "lost" (committed, but the reply was an error), and hits
+# the first two PUTs of each file.
 FAKE_GH = """#!/usr/bin/env python3
 import json, os, sys
 args = sys.argv[1:]
 if "PUT" not in args:
+    path = args[1].split("?")[0]
+    if any(json.loads(line)[0] == path for line in open(os.environ["CALLS"])):
+        print("sha-on-branch")
+        sys.exit(0)
     # gh prints the error body on stdout for a file that does not exist.
     print('{"message": "Not Found"}')
     sys.exit(1)
@@ -117,16 +124,26 @@ path = next(a for a in args if a.startswith("/repos/"))
 if os.environ["FAIL"] in path:
     sys.exit("HTTP 409")
 body = json.load(sys.stdin)
+tries = os.environ["CALLS"] + "-" + os.path.basename(path)
+with open(tries, "a") as f:
+    f.write("x")
+flaky = os.environ["FLAKY"] if os.path.getsize(tries) <= 2 else ""
+if flaky == "conflict":
+    sys.exit("HTTP 409")
 with open(os.environ["CALLS"], "a") as calls:
     calls.write(json.dumps([path, body]) + "\\n")
+if flaky == "lost":
+    sys.exit("HTTP 502")
 """
 
 
-def _publish(tmp_path, files, fail="no-failure"):
+def _publish(tmp_path, files, fail="no-failure", flaky=""):
     bindir = tmp_path / "bin"
     bindir.mkdir()
     (bindir / "gh").write_text(FAKE_GH)
     (bindir / "gh").chmod(0o755)
+    (bindir / "sleep").write_text("#!/bin/sh\n")
+    (bindir / "sleep").chmod(0o755)
     shots = tmp_path / "shots"
     shots.mkdir()
     for name in files:
@@ -137,7 +154,7 @@ def _publish(tmp_path, files, fail="no-failure"):
     run = subprocess.run(
         ["bash", "-e", "-c", _step("publish-pictures", "Commit the pictures to ci-screenshots")["run"]],
         cwd=tmp_path, capture_output=True, text=True,
-        env={**os.environ, "PATH": f"{bindir}:{os.environ['PATH']}", "CALLS": str(calls), "FAIL": fail,
+        env={**os.environ, "PATH": f"{bindir}:{os.environ['PATH']}", "CALLS": str(calls), "FAIL": fail, "FLAKY": flaky,
              "GITHUB_STEP_SUMMARY": str(summary), "REPO": "o/r", "RUN_ID": "7", "IMAGE": "brussels-retro"},
     )
     return run.returncode, [json.loads(x) for x in calls.read_text().splitlines()], summary.read_text()
@@ -173,6 +190,23 @@ def test_publish_with_a_failed_upload_keeps_the_rest_and_fails(tmp_path, fail):
     assert code != 0
     assert _names(calls) == [name for name in files if name != fail]
     assert f"[{fail}]" not in summary and "[versions.txt]" in summary
+
+
+def test_publish_retries_when_another_writer_moves_the_branch(tmp_path):
+    # Runs for the other image and the E2E workflows commit to ci-screenshots
+    # too. The Contents API answers 409 when the branch moves during a PUT.
+    files = ["file-manager.png", "terminal.png", "hero.png", "facts.txt", "versions.txt"]
+    code, calls, summary = _publish(tmp_path, files, flaky="conflict")
+    assert code == 0
+    assert _names(calls) == files
+    assert all(f"[{name}]" in summary for name in files)
+
+
+def test_publish_reads_the_sha_again_before_each_retry(tmp_path):
+    # An update without the sha of the file on the branch is refused.
+    code, calls, _ = _publish(tmp_path, ["file-manager.png"], flaky="lost")
+    assert code == 0
+    assert [body.get("sha") for _, body in calls] == [None, "sha-on-branch", "sha-on-branch"]
 
 
 def test_job_log_ends_with_facts_and_versions():
