@@ -164,7 +164,7 @@ def test_session_is_upstream_xfwl4_entry():
     assert "wayland-sessions/xfwl4.desktop" in xfwl4
     stack_text = stack.read_text()
     for cmd in ("systemctl enable greetd", "systemctl set-default graphical.target"):
-        line = next(l for l in stack_text.splitlines() if cmd in l and not l.lstrip().startswith("#"))
+        line = next(line for line in stack_text.splitlines() if cmd in line and not line.lstrip().startswith("#"))
         assert "|| true" not in line, line
     assert "Session=xfce-wayland" not in text, stack
     # The live ISO is built from the last published image, which can still

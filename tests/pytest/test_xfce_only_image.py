@@ -76,7 +76,7 @@ def test_the_default_session_is_xfwl4_and_nobody_logs_in_automatically():
     assert "/usr/share/wayland-sessions" in greetd
     assert "resources/xfwl4.desktop.in" in (REPO / "elements" / "xfce-linux" / "xfwl4.bst").read_text()
     assert "|| true" not in "\n".join(
-        l for l in conf.splitlines() if "greetd" in l or "set-default" in l
+        line for line in conf.splitlines() if "greetd" in line or "set-default" in line
     ), "a missing display manager must fail the build"
     assert "AutomaticLogin" not in conf
     assert "AutomaticLogin" not in script()
