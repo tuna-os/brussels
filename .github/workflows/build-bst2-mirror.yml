@@ -8,6 +8,8 @@ permissions:
 
 jobs:
   build:
+    # This job only publishes, so only the default branch runs it (#453).
+    if: ${{ github.event.repository.default_branch == github.ref_name }}
     runs-on: ubuntu-26.04
     permissions:
       contents: read
