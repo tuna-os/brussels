@@ -301,6 +301,12 @@ jobs:
           done
           exit $FAILED
 
+      - name: Ruff
+        uses: astral-sh/ruff-action@v4.1.0
+        with:
+          version: "0.17.8"
+          args: check --config ruff.toml
+
       - name: Python syntax check
         run: |
           echo "=== Python Syntax Check ==="
@@ -311,7 +317,7 @@ jobs:
           done
 
       - name: Install pytest
-        run: sudo apt-get install -y -qq python3-pytest
+        run: sudo apt-get install -y -qq python3-pytest python3-pytest-cov
 
       - name: Run pytest tests
         env:
@@ -319,7 +325,7 @@ jobs:
           DOC_REFS_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
         # scripts/test_ownership_*.py are Dakota's tests of the ownership
         # tools (docs/chunkah-ownership.md). The BuildStream one skips here.
-        run: python3 -m pytest tests/pytest/ scripts/test_ownership_*.py -v --tb=short
+        run: python3 -m pytest tests/pytest/ scripts/test_ownership_*.py -v --tb=short --cov=scripts --cov=tools --cov-report=term --cov-fail-under=45
 
       - name: Test summary
         if: always()
