@@ -125,7 +125,7 @@ jobs:
               *) graph=true ;;
             esac
             case "$f" in xfce-linux/*|Justfile|iso.justfile|just/*|scripts/lib-install-qemu.sh) e2e_shared=true ;; esac
-            case "$f" in scripts/plain-install-qemu.sh|.github/workflows/test-plain-install.yml) plain=true ;; esac
+            case "$f" in scripts/plain-install-qemu.sh|scripts/installed-login-qemu.sh|scripts/installed-session-qemu.sh|scripts/greetd-login-check.py|.github/workflows/test-plain-install.yml) plain=true ;; esac
             case "$f" in scripts/luks-install-qemu.sh|.github/workflows/test-luks-install.yml) luks=true ;; esac
           done < "$CHANGED"
 
@@ -319,6 +319,9 @@ jobs:
           done
           exit $FAILED
 
+      - name: Ruff
+        run: pipx run ruff==0.17.8 check .
+
       - name: Python syntax check
         run: |
           echo "=== Python Syntax Check ==="
@@ -329,7 +332,7 @@ jobs:
           done
 
       - name: Install pytest
-        run: sudo apt-get install -y -qq python3-pytest
+        run: sudo apt-get install -y -qq python3-pytest python3-pytest-cov
 
       - name: Run pytest tests
         env:
@@ -337,7 +340,7 @@ jobs:
           DOC_REFS_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
         # scripts/test_ownership_*.py are Dakota's tests of the ownership
         # tools (docs/chunkah-ownership.md). The BuildStream one skips here.
-        run: python3 -m pytest tests/pytest/ scripts/test_ownership_*.py -v --tb=short
+        run: python3 -m pytest tests/pytest/ scripts/test_ownership_*.py -v --tb=short --cov=scripts --cov=tools --cov-report=term --cov-fail-under=45
 
       - name: Test summary
         if: always()

@@ -28,7 +28,7 @@ always in the CAS of the final CI job (run 36805045437).
 2. `oci/xfce-linux.bst` runs `ownership_metadata.py verify-basis` on the
    staged layer. The basis must match the layer path for path.
 3. After `build-oci`, `ownership_metadata.py finalize-oci` reads the OCI
-   archive (all layers, the gnomeos parent too). It writes
+   archive (the image has one layer). It writes
    `.dakota/ownership-final.json` next to the OCI layout. This file is not
    in the image.
 4. `just export` squashes the image. It sets `VERSION_ID` and removes the
@@ -47,9 +47,9 @@ artifact that the job checks out before it deletes the CAS.
 
 ## The GNOME session files
 
-The GNOME session files come from the gnomeos parent image. The
-BuildStream layer cannot remove them (run 46247113959), so `just export`
-removes them. `rebind-exported` accepts no change other than the
+The GNOME session files came from the gnomeos parent image, which the image
+no longer has. `just export` still removes them, so an element that brings one
+back cannot put a GNOME session in the image. `rebind-exported` accepts no change other than the
 `os-release` version lines. Thus `scripts/ownership_export_removals.py`
 removes the same paths from the sidecar first. One list,
 `XFCE_ONLY_REMOVE` in `just/buildstream.just`, controls the two steps.

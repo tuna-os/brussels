@@ -43,3 +43,7 @@ gnome-build-meta.bst:gnomeos/public-keys.bst
 gnome-build-meta.bst:gnomeos/systemd-pcrlock-workaround.bst
 gnome-build-meta.bst:sdk/os-release.bst
 gnome-build-meta.bst:oci/*
+
+# weston hosts the regreet greeter in its kiosk shell; Dakota uses GDM and has
+# neither weston nor the libdisplay-info that weston needs.
+freedesktop-sdk.bst:components/libdisplay-info.bst

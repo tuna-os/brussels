@@ -1,6 +1,8 @@
 #!/usr/bin/bash
 # Boot a live ISO under QEMU (UEFI + serial) and require the live environment,
-# the XFCE session and the branding verdict to come up. build-iso.yml runs it.
+# the XFCE session and the branding verdict to come up. build-iso.yml
+# runs it on the published payload, and build-multirunner.yml (boot_test) on one
+# built from a branch.
 #
 # Usage: xvfb-run -a -s '-screen 0 3840x2160x24' live-boot-check.sh <iso>
 #

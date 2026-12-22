@@ -108,7 +108,7 @@ def test_thunar_css_edit_keeps_comments_balanced(tmp_path):
     """The throbber import closes a commented-out block; removing it must not leave it open."""
     import subprocess
 
-    line = next(l for l in _script().splitlines() if "gtk-3.0/apps/thunar.css" in l and l.strip().startswith("sed"))
+    line = next(line for line in _script().splitlines() if "gtk-3.0/apps/thunar.css" in line and line.strip().startswith("sed"))
     css = tmp_path / "thunar.css"
     css.write_text(
         '.a { color: red; }\n'

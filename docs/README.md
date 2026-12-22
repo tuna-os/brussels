@@ -24,7 +24,7 @@ top-level docs instead:
   — draft upstream report on xfwl4 4.21.1 failing to start without a DRM
   render node.
 - **[`session-and-locking.md`](session-and-locking.md)** — how a session
-  starts from GDM, and how the screen locks.
+  starts from greetd, and how the screen locks.
 - **[`branding.md`](branding.md)** — how the image takes its name, accent
   and splash from `tunaos.toml`, and the check of them at boot.
 - **[`retro.md`](retro.md)** — the `brussels-retro` variant

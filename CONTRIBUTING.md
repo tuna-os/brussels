@@ -247,8 +247,10 @@ TCP port.
 
 `sshd` is enabled, but the image ships no authorized keys and keeps OpenSSH's
 default `PermitRootLogin prohibit-password`, so `ssh root@` fails with
-`Permission denied (publickey)` until you add your own key. Log in on the serial
-console first and append your public key to `/root/.ssh/authorized_keys`.
+`Permission denied (publickey)` until you add your own key. The image has no
+user account and root has no usable password, so you cannot log in on the serial
+console. Use the debug shell on ttyS1, which is a root shell, and append your
+public key to `/root/.ssh/authorized_keys`.
 
 **Podman fallback** (used when `qemu-system-x86_64` is missing): the recipe runs
 `ghcr.io/qemus/qemu` (pinned by digest) instead. It prints a web/VNC URL on the
@@ -258,7 +260,7 @@ first free port from `8006` upward. The container forwards SSH on `127.0.0.1:222
 ### Verify XFCE Installation
 
 The image is built from source by BuildStream on a freedesktop-sdk base
-(`gnome-build-meta.bst:oci/gnomeos/stack.bst`). There is **no package manager
+(`elements/xfce-linux/deps.bst`, one layer, no parent image). There is **no package manager
 and no dpkg database inside the guest**. Examine the filesystem and systemd
 instead.
 
@@ -270,11 +272,11 @@ ls /usr/bin | grep -E 'xfce|xf' | head -20
 ls -la /usr/lib/xfce4/
 
 # Check the display manager
-systemctl status gdm
+systemctl status greetd
 
-# View greeter/session logs — the session is 'xfwl4' (wayland-sessions/xfwl4.desktop), started by GDM;
+# View greeter/session logs — the session is 'xfwl4' (wayland-sessions/xfwl4.desktop), started by greetd;
 # there is no xfce-session unit
-journalctl -u gdm -n 50
+journalctl -u greetd -n 50
 ```
 
 ## Known Issues & Solutions

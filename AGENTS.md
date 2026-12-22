@@ -8,9 +8,12 @@ started.
 
 ## Architecture
 
-- **Base**: gnome-build-meta's gnomeos OCI image (junction `gnome-build-meta.bst`,
-  branch gnome-51) — provides freedesktop-sdk, systemd, kernel, bootc,
-  plymouth, GDM.
+- **Base**: a single self-composed OCI layer (no `parent:`). The hand-picked
+  OS services (systemd, kernel/initramfs, bootc, plymouth, NetworkManager...)
+  come from `elements/xfce-linux/deps.bst` and `os-services.bst` (tools,
+  firmware, network, printing, fonts) via the `gnome-build-meta.bst` and
+  `freedesktop-sdk.bst` junctions. Login is greetd + regreet on weston's
+  kiosk shell; no GNOME Shell, mutter or GDM.
 - **XFCE layer**: `elements/xfce-linux/` (xfconf, libxfce4*, xfwl4 compositor,
   session config) composed in `elements/oci/layers/`, final target
   `oci/xfce-linux.bst` → `ghcr.io/tuna-os/brussels`.
@@ -72,7 +75,7 @@ Heavy builds should run in CI, not on a laptop.
   `installer-flatpak`). Never install it from a Flatpak remote: the tuna-os
   remote is not used. Bump `INSTALLER_OCI_DIGEST` on purpose. Keep
   `install-flatpaks.sh` and `configure-live.sh` referring to the *same* app ID.
-- Plymouth: the gnomeos parent already ships plymouth + GNOME watermark;
+- Plymouth: the image ships plymouth; our theme replaces the GNOME watermark;
   `elements/xfce-linux/plymouth-theme.bst` shadows it (XFCE logo) and must
   keep its `runtime-depends` on the GNOME theme to win the staging order.
 - Renovate handles Actions/containers; `track-bst-sources.yml`

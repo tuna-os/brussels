@@ -128,11 +128,15 @@ export:
     fi
 
     # Squash, inject build-date VERSION_ID, remove the GNOME session entries
-    # and the GNOME first-run, and apply dynamic labels. The removal happens
+    # and the GNOME first-run, and apply dynamic labels. Also remove
+    # wheel-nopasswd: GNOME OS ships that freedesktop-sdk rule for test VMs, and
+    # it gives every administrator root with no password (brussels#290). The
+    # `wheel` rule next to it stays, so sudo still works. The removal happens
     # here, on the loaded image, because the squash writes a single layer: a
     # layer-level whiteout in the BuildStream layer made `podman pull` fail
     # ("duplicates of file paths not supported", run 46247113959). Brussels is
-    # XFCE only; gnome-shell and GDM stay as the greeter (ADR 0001).
+    # XFCE only; the greeter is greetd + regreet on weston's kiosk shell.
+    # The removals below only guard against GNOME entries from a future dependency.
     #
     # XFCE_ONLY_REMOVE is the one list of removed paths: the RUN below and
     # the ownership sidecar both use it. A `*` matches in the last component
@@ -146,6 +150,7 @@ export:
         '/usr/share/applications/org.gnome.Tour.desktop'
         '/etc/xdg/autostart/gnome-initial-setup*.desktop'
         '/usr/share/gnome-session/sessions/gnome-initial-setup.session'
+        '/etc/sudoers.d/wheel-nopasswd'
     )
     REMOVE_CMDS=""
     for dir in $(printf '%s\n' "${XFCE_ONLY_REMOVE[@]}" | xargs -n1 dirname | sort -u); do

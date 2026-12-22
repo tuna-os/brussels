@@ -40,8 +40,8 @@ lib_execute_install "${RECIPE_TMP}" "/tmp/plain-recipe.json"
 
 # Patch BLS entries for dual serial+VT console. systemd stops its status
 # output on the console when the Type=idle serial getty takes the console,
-# which can occur before GDM starts. Forward the journal to the console so
-# that "Started gdm.service" always reaches the serial log that
+# which can occur before greetd starts. Forward the journal to the console so
+# that "Started greetd.service" always reaches the serial log that
 # plain-wait-boot reads.
 # PLAIN_EXTRA_KARGS (opt-in, e.g. systemd.debug_shell=ttyS1 for
 # scripts/capture-screenshots.py) is appended to every patched entry.

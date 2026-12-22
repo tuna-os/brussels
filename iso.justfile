@@ -279,6 +279,11 @@ luks-qemu-serial-installed := "/tmp/xfce-linux-qemu-installed-serial.log"
 # SSH port for QEMU SLIRP forwarding
 luks-qemu-ssh-port := "2222"
 
+# The display of the installed VM. xfwl4 needs a GPU with a render node (#350),
+# so a run that must see the session passes the virgl GPU of
+# scripts/live-boot-check.sh here and runs in Xvfb.
+installed-qemu-display := env("INSTALLED_QEMU_DISPLAY", "-display none")
+
 # Full end-to-end test: build the ISO then run the LUKS install + boot test.
 # Usage: just debug=1 e2e xfce-linux
 e2e target:
@@ -449,11 +454,11 @@ luks-boot-qemu-installed target:
         -drive "if=pflash,format=raw,file=${OVMF_VARS}" \
         -drive "if=none,id=disk,file={{luks-qemu-disk}},format=qcow2" \
         -device virtio-blk-pci,drive=disk \
-        -netdev user,id=net0 \
+        -netdev user,id=net0,hostfwd=tcp:127.0.0.1:{{luks-qemu-ssh-port}}-:22 \
         -device virtio-net-pci,netdev=net0 \
         -monitor "unix:{{luks-qemu-monitor-installed}},server,nowait" \
         -serial "file:{{luks-qemu-serial-installed}}" \
-        -display none \
+        {{installed-qemu-display}} \
         -daemonize
     echo "Installed QEMU started (monitor: {{luks-qemu-monitor-installed}})"
 
@@ -514,6 +519,13 @@ plain-test-qemu target installer_channel="stable":
     just plain-qemu-monitor-installed="{{plain-qemu-monitor-installed}}" \
          plain-qemu-serial-installed="{{plain-qemu-serial-installed}}" \
          plain-wait-boot {{target}}
+    just luks-qemu-ssh-port={{luks-qemu-ssh-port}} plain-login-qemu {{target}}
+    ./scripts/installed-session-qemu.sh "{{luks-qemu-ssh-port}}"
+
+# Log in to the installed system with the account the installer created. The
+# image ships no account, so without this login an install is unusable.
+plain-login-qemu target:
+    ./scripts/installed-login-qemu.sh "{{luks-qemu-ssh-port}}"
 
 # Run fisherman plain (no-encryption) install via SSH into the live QEMU VM.
 plain-install-qemu target:
@@ -533,7 +545,9 @@ plain-wait-boot target:
     echo "Waiting for installed system to boot..."
     for i in $(seq 1 60); do
         LOG="$(serial)"
-        # systemd wraps the unit name in ANSI codes ("Started ESC[0;1;39mgdm.service
+        # The payload runs greetd (this composition) or GDM (the published image
+        # PR e2e runs install, until a greetd image is published); accept both.
+        # systemd wraps the unit name in ANSI codes ("Started ESC[0;1;39mgreetd.service
         # ESC[0m - ...") and the serial console can split status lines, so
         # remove the codes and collapse whitespace, as luks-unlock.py does.
         FLAT="$(sed 's/\x1b\[[0-9;]*[A-Za-z]//g' <<<"$LOG" | tr -s '[:space:]' ' ')"
@@ -542,7 +556,7 @@ plain-wait-boot target:
             tail -50 <<<"$LOG"
             exit 1
         fi
-        if grep -qE "Started gdm\.service|Started GNOME Display Manager|Started gnome-initial-setup" <<<"$FLAT"; then
+        if grep -qE "Started greetd\.service|Started Greeter Daemon|Started Login Greeter|Started gdm\.service|Started GNOME Display Manager|Started gnome-initial-setup" <<<"$FLAT"; then
             echo "Installed system booted successfully"
             # The branding contract (tunaos.toml, xfce-linux/branding.bst) prints
             # its verdict at boot. A FAIL fails the test. An image built before
