@@ -4,3 +4,10 @@ line-length = 120
 [lint]
 select = ["E", "F", "W"]
 ignore = ["E501"]
+
+[lint.per-file-ignores]
+# Copies of Dakota's ownership tools (docs/chunkah-ownership.md). They keep
+# its formatting: a reformat hides real differences and changes the cache key
+# of elements/oci/chunkah-metadata-tool.bst.
+"scripts/ownership_metadata.py" = ["E701", "E702"]
+"scripts/test_ownership_*.py" = ["E701", "E702"]

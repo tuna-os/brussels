@@ -103,6 +103,34 @@ def test_pipeline_summary_filters_cascade_failures(dashboard, monkeypatch):
     assert dashboard.STATE.build_end_ts == 250.0
 
 
+@pytest.mark.parametrize(
+    ("summary_name", "root"),
+    (
+        ("xfce-linux/xfce4-panel.bst", "xfce-linux/xfce4-panel.bst"),
+        ("oci/layers/xfce-linux.bst", "oci/layers/xfce-linux.bst"),
+        ("gnome-build-meta.bst:core/gdm.bst", "core/gdm.bst"),
+        ("gnome-build-meta.bst:freedesktop-sdk.bst:components/gtk+.bst",
+         "components/gtk+.bst"),
+        ("freedesktop-sdk.bst:platform.bst", "platform.bst"),
+    ),
+)
+def test_brussels_failure_summary_filters_cascade_failures(
+    dashboard, summary_name, root
+):
+    dashboard.STATE.failures = [
+        {"element": root, "hash": "1"},
+        {"element": "oci/xfce-linux.bst", "hash": "2"},
+    ]
+    dashboard.STATE.failure_count = 2
+
+    dashboard.parse_line("Failure Summary")
+    dashboard.parse_line(f"    {summary_name}:")
+    dashboard.parse_line("Pipeline Summary")
+
+    assert dashboard.STATE.failures == [{"element": root, "hash": "1"}]
+    assert dashboard.STATE.failure_count == 1
+
+
 def test_summary_total_and_failed_queue_backfill(dashboard):
     dashboard.parse_line("  Total: 42")
     dashboard.parse_line("  Build Queue: processed 8, skipped 2, failed 3")
