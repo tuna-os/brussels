@@ -86,23 +86,29 @@ def test_unpinned_script_is_rejected():
         raise AssertionError("expected unpinned script to fail")
 
 
-BST2 = re.compile(r"freedesktop-sdk-docker-images/bst2@(sha256:[0-9a-f]{64})")
+# bst2:0fadcdcabdb66c7b6cd3721072fd41abe38f5c10, BuildStream 2.8.1: the build
+# that gnome-build-meta 51.2 (min-version 2.8) uses in its own CI.
+BST2_DIGEST = "sha256:3e1d4973335903b36c7eacfcaa1e90526e1198e90df2d969d03995039fa15b3b"
+
+
+def test_bst2_pins_use_one_buildstream_2_8_build():
+    pins = [(p.relative_to(REPO), r) for p in _files() for r in _refs(p) if "/bst2@" in r]
+    assert pins, "no bst2 image reference found"
+    bad = [f"{p}: {r}" for p, r in pins if not r.endswith(f"/bst2@{BST2_DIGEST}")]
+    assert not bad, "bst2 image is not the BuildStream 2.8 build:\n" + "\n".join(bad)
+
+
 BST_CI_DEFAULT = re.compile(r"uses: tuna-os/bst-ci/\.github/workflows/(?:estimate-build|multirunner-build)\.yml@")
 
 
-def test_one_bst2_image_everywhere():
-    """gnome-build-meta sets the BuildStream version the project needs, so a
-    bst2 pin left behind fails to load the graph. bst-ci's reusable workflows
-    have their own default pin: callers must pass ours."""
-    pins = {}
-    for path in _files():
-        text = re.sub(r"([\"'])\s*\n\s*([\"'])", "", path.read_text())
-        found = set(BST2.findall(text))
-        name = str(path.relative_to(REPO))
-        if BST_CI_DEFAULT.search(text):
-            assert re.search(r"^\s+bst2_image: \S+/bst2@sha256:", text, re.M), (
-                f"{name}: pass bst2_image, bst-ci's default can be another BuildStream"
-            )
-        for digest in found:
-            pins.setdefault(digest, []).append(name)
-    assert len(pins) == 1, f"different bst2 images are pinned: {pins}"
+def test_bst_ci_callers_pass_the_bst2_image():
+    """bst-ci's reusable workflows have their own default pin, which can be
+    another BuildStream: callers must pass ours."""
+    callers = [p for p in _files() if BST_CI_DEFAULT.search(p.read_text())]
+    assert callers, "no bst-ci build workflow caller found"
+    bad = [
+        str(p.relative_to(REPO))
+        for p in callers
+        if not re.search(rf"^\s+bst2_image: \S+/bst2@{BST2_DIGEST}", p.read_text(), re.M)
+    ]
+    assert not bad, f"pass bst2_image to bst-ci: {bad}"

@@ -16,8 +16,8 @@ export image_tag := env("BUILD_IMAGE_TAG", "latest")
 export base_dir := env("BUILD_BASE_DIR", ".")
 export filesystem := env("BUILD_FILESYSTEM", "ext4")
 
-# Same bst2 container image CI uses -- pinned by digest (tag bst2:0c55dc9e3e033343bd466988a769f4567dbd5399)
-export bst2_image := env("BST2_IMAGE", "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2@sha256:41165a8f2d0e755face6df3828869c56dbde1d234b2e6f5299600eb5bfa466e0")
+# Same bst2 container image CI uses -- pinned by digest (tag bst2:0fadcdcabdb66c7b6cd3721072fd41abe38f5c10)
+export bst2_image := env("BST2_IMAGE", "registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2@sha256:3e1d4973335903b36c7eacfcaa1e90526e1198e90df2d969d03995039fa15b3b")
 
 # VM settings
 export vm_ram := env("VM_RAM", "8192")

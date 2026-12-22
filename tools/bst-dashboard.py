@@ -60,7 +60,7 @@ class ThreadedHTTPServer(ThreadingMixIn, HTTPServer):
 
 _DEFAULT_BST2_IMAGE = (
     "registry.gitlab.com/freedesktop-sdk/infrastructure/"
-    "freedesktop-sdk-docker-images/bst2@sha256:41165a8f2d0e755face6df3828869c56dbde1d234b2e6f5299600eb5bfa466e0"
+    "freedesktop-sdk-docker-images/bst2@sha256:3e1d4973335903b36c7eacfcaa1e90526e1198e90df2d969d03995039fa15b3b"
 )
 
 def _parse_args():
