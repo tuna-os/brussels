@@ -28,15 +28,17 @@ def test_boot_test_input_defaults_false():
     assert m and m.group(1) == "false"
 
 
-def test_boot_test_steps_are_gated_and_do_not_push():
-    start = MULTI_WF.index("- name: Install live boot test tools")
-    end = MULTI_WF.index("- name: Upload boot test screenshot and serial log")
-    end = MULTI_WF.index("\n\n", end)
-    steps = [s for s in MULTI_WF[start:end].split("      - name:") if s.strip()]
-    assert len(steps) == 4
-    for step in steps:
-        assert GATE in step
-    block = MULTI_WF[start:end]
-    assert "secrets." not in block
-    assert "podman push" not in block
-    assert "iso-sd-boot xfce-linux" in block
+def test_boot_test_builds_an_iso_and_boots_it_without_a_push():
+    build = MULTI_WF[
+        MULTI_WF.index("- name: Build live ISO from the exported image"):MULTI_WF.index("- name: Upload build logs")
+    ]
+    assert build.count(GATE) == 2  # the ISO build and its upload
+    assert "iso-sd-boot xfce-linux" in build
+    job = MULTI_WF[MULTI_WF.index("\n  boot_test:\n    name:"):MULTI_WF.index("\n  secure_boot_sign:\n")]
+    assert GATE in job
+    assert "needs: build_final" in job
+    # build_final can run in the AWS pool, which has no /dev/kvm.
+    assert "runs-on: ubuntu-26.04" in job
+    for block in (build, job):
+        assert "secrets." not in block
+        assert "podman push" not in block
