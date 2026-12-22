@@ -28,12 +28,15 @@ on:
         default: '10'
       runner:
         # `runs-on` moves only build_final, to the 16-CPU `bst-amd64` pool in
-        # tuna-os/ci .github/runs-on.yml. If the pool does not answer, the
-        # job stays queued: cancel the run and dispatch it with `hosted`.
+        # tuna-os/ci .github/runs-on.yml. `default` does what the repository
+        # variable BST_RUNNER says, as the schedule does; without it, hosted.
+        # If the pool does not answer, the job stays queued: cancel the run
+        # and dispatch it with `hosted`.
         description: Where build_final runs (runs-on = AWS pool)
         type: choice
-        default: hosted
+        default: default
         options:
+          - default
           - hosted
           - runs-on
 
@@ -244,15 +247,17 @@ jobs:
   build_final:
     needs: [gate, multirunner]
     if: always() && needs.gate.result == 'success' && needs.gate.outputs.skip != 'true' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
-    # GitHub-hosted unless a person asks for AWS in a dispatch. The schedule
-    # and every other event stay hosted (tuna-os/ci decision 0004). This is
+    # On AWS when BST_RUNNER is `runs-on` or a dispatch asks for it: 28 minutes
+    # there against 40 hosted (run 51057869777). This workflow has no pull
+    # request event, which AWS never runs (tuna-os/ci decision 0004). This is
     # the long job here: five runs from 2026-12-17 to 2026-12-20 stopped
     # after about 305 minutes, while build_core took 25 to 34.
     # Ubuntu 26.04 like the hosted job: the pool's default, 24.04, has podman
     # 4.9, and the exported root then failed the ownership check on /etc/hosts,
     # /etc/resolv.conf and /run (run 51039172911).
     runs-on: >-
-      ${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on'
+      ${{ (inputs.runner == 'runs-on'
+      || (github.event_name == 'schedule' || inputs.runner == 'default') && vars.BST_RUNNER == 'runs-on')
       && format('runs-on={0}/runner=bst-amd64/image=ubuntu26-full-x64', github.run_id) || 'ubuntu-26.04' }}
     timeout-minutes: 360
     # No environment and no key: this job runs mutable containers (bst2,
