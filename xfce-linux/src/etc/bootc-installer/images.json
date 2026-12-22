@@ -10,7 +10,7 @@
       "bootloader": "systemd",
       "filesystem": "ext4",
       "composefs": true,
-      "needs_user_creation": false,
+      "needs_user_creation": true,
       "flatpak_var_path": "state/os/default/var"
     }
   ]

@@ -4,8 +4,7 @@ The image enables sshd, so anything this repository writes into the image's
 SSH configuration is reachable on every installed machine. These assertions
 encode the shape that shipped once and must not come back: a developer
 public key committed into the element, and a PermitRootLogin override that
-re-enabled root password authentication on top of the empty root password
-the image already carries.
+re-enabled root password authentication.
 
 Pure source inspection — no build, no container.
 """
@@ -56,10 +55,8 @@ def test_no_authorized_keys_written_by_any_element():
 
 
 def test_no_permit_root_login_yes_override():
-    """`PermitRootLogin yes` allows root password authentication. This image
-    ships root with an empty password (elements/oci/xfce-linux.bst), so the
-    combination is a root login with no credential. OpenSSH's default,
-    prohibit-password, still permits a key-based root login."""
+    """`PermitRootLogin yes` allows root password authentication. OpenSSH's
+    default, prohibit-password, still permits a key-based root login."""
     offenders = []
     for path in ELEMENT_FILES:
         for lineno, line in enumerate(path.read_text().splitlines(), 1):

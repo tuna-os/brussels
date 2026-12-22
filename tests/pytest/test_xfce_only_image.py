@@ -8,6 +8,7 @@ while it squashes the image. The image also must not ship or autologin a user
 (brussels#342): the installer makes the first account.
 """
 
+import json
 import re
 from pathlib import Path
 
@@ -85,6 +86,21 @@ def test_the_image_creates_no_user_account():
     assert "sudoers.d/xfce" not in text
     assert "AccountsService/users/xfce" not in text
     assert "xfce::" not in text
+
+
+def test_the_image_blanks_no_password():
+    """An empty password field in /etc/shadow is a login with no password."""
+    text = script() + stack_commands()
+    assert not re.search(r"^\s*sed\b.*:[^:\s]*::", text, re.M), "a command empties a password field"
+    assert not re.search(r"\bpasswd\s+(-d|--delete)\b", text)
+
+
+def test_the_iso_installer_creates_the_first_account():
+    """The image ships no account and root is locked, so an install that
+    creates no user has no way to log in (brussels#290)."""
+    catalog = json.loads((REPO / "xfce-linux/src/etc/bootc-installer/images.json").read_text())
+    for entry in catalog["images"]:
+        assert entry.get("needs_user_creation", True) is True, entry["imgref"]
 
 
 def test_the_groups_the_live_session_names_stay():
