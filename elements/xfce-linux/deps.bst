@@ -9,7 +9,7 @@ description: |
 
 depends:
   # ── Hand-picked OS services (structure follows projectbluefin/dakota) ──
-  # No GNOME Shell, mutter, GDM, gnome-session, g-s-d or sdk-platform.
+  # No GNOME Shell, mutter, GDM, gnome-session or sdk-platform.
   - gnome-build-meta.bst:gnomeos/initramfs/signed-modules.bst
   - gnome-build-meta.bst:oci/initramfs/image.bst
   - freedesktop-sdk.bst:components/linux-firmware.bst
@@ -36,6 +36,8 @@ depends:
   - freedesktop-sdk.bst:components/openssh.bst
   - freedesktop-sdk.bst:components/flatpak.bst
   - core/mesa-default.bst
+
+  - xfce-linux/os-services.bst
 
   # ── Login: greetd + regreet hosted by weston's kiosk shell ─
   - xfce-linux/greetd.bst
