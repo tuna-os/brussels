@@ -1059,7 +1059,7 @@ jobs:
         continue-on-error: true
         env:
           SCAN_IMAGE_REF: ${{ env.IMAGE_REGISTRY }}/${{ env.PUBLISH_NAME }}@${{ steps.push.outputs.digest }}
-          TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.70.0@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310f9f4bca710961a41e
+          TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
         run: |
           docker run --rm \
             -v "$GITHUB_WORKSPACE:/work" -w /work \
@@ -1070,7 +1070,7 @@ jobs:
       - name: Upload Trivy scan results
         if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@v4.39.5
+        uses: github/codeql-action/upload-sarif@v4.39.7
         with:
           sarif_file: trivy-results.sarif
 
