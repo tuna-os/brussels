@@ -24,7 +24,7 @@ def test_hosted_is_the_default():
 def test_only_a_dispatch_that_asks_reaches_aws():
     assert BUILD["jobs"]["build_final"]["runs-on"] == (
         "${{ github.event_name == 'workflow_dispatch' && inputs.runner == 'runs-on' "
-        "&& format('runs-on={0}/runner=bst-amd64', github.run_id) || 'ubuntu-26.04' }}"
+        "&& format('runs-on={0}/runner=bst-amd64/image=ubuntu26-full-x64', github.run_id) || 'ubuntu-26.04' }}"
     )
     assert set(BUILD[True]) == {"schedule", "workflow_dispatch"}
 
