@@ -88,7 +88,8 @@ splits it:
    in the plan. The next run pulls these elements first. The key files come
    from the plan artifact of the **plan** job. The job then runs
    `just export` (squash + OCI labels + chunkify) and `just lint`
-   (`bootc container lint`). It stages the unsigned image by digest (main
+   (`bootc container lint`, then no empty password, no sudo rule without a
+   password and no automatic login in the image). It stages the unsigned image by digest (main
    only).
    **secure_boot_sign** adds the Secure Boot layer. **publish** checks it.
    It then lays the variants over it. It pushes `latest` + date + sha tags
