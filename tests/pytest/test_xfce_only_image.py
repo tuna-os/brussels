@@ -72,7 +72,7 @@ def test_the_default_session_is_xfwl4_and_nobody_logs_in_automatically():
     assert "initial_session" not in greetd
     # greetd starts regreet on weston's kiosk shell, and regreet lists
     # /usr/share/wayland-sessions, where the only entry is xfwl4.desktop.
-    assert 'command = "weston --shell=kiosk-shell.so -- /usr/bin/regreet"' in greetd
+    assert 'command = "env GTK_USE_PORTAL=0 GDK_DEBUG=no-portals dbus-run-session weston --shell=kiosk-shell.so -- /usr/bin/regreet"' in greetd
     assert "/usr/share/wayland-sessions" in greetd
     assert "resources/xfwl4.desktop.in" in (REPO / "elements" / "xfce-linux" / "xfwl4.bst").read_text()
     assert "|| true" not in "\n".join(
