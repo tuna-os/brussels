@@ -254,6 +254,13 @@ lint:
         sh -c 'cat /etc/sudoers && for rule in /etc/sudoers.d/*; do echo; cat "$rule" || exit 1; done' \
         | ./scripts/check-sudo-rules.sh
 
+    # The login manager must ask who logs in. This reads the mounted image,
+    # because a configuration file that is not there is a correct result.
+    echo "==> Checking {{image_name}}:{{image_tag}} for an automatic login..."
+    trap '$SUDO_CMD podman image umount "{{image_name}}:{{image_tag}}" >/dev/null || true' EXIT
+    MOUNT=$($SUDO_CMD podman image mount "{{image_name}}:{{image_tag}}")
+    $SUDO_CMD ./scripts/check-autologin.sh "$MOUNT"
+
 # ── Dashboard ────────────────────────────────────────────────────────
 [group('build')]
 dashboard:

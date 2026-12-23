@@ -768,3 +768,15 @@ def test_install_gates_use_the_shipped_installer_config():
     assert "go build" not in lib, "the gates must run the fisherman shipped on the ISO, not build one"
     assert "/usr/local/bin/fisherman" in lib
     assert not (scripts / "fisherman-install.sh").exists(), "fisherman must run directly, not through a repairing wrapper"
+
+
+def test_install_gates_forward_the_journal_to_the_serial_console():
+    """Both boot gates read "Started greetd.service" from the serial log.
+    systemd stops its status output when the serial getty takes the console,
+    so each installed boot entry must forward the journal there (#484)."""
+    for name in ("plain-install-qemu.sh", "luks-install-qemu.sh"):
+        text = (REPO / "scripts" / name).read_text()
+        patches = [line for line in text.splitlines() if "console=ttyS0" in line and "sed -i" in line]
+        assert patches, f"{name} patches no boot entry"
+        for line in patches:
+            assert "systemd.journald.forward_to_console=1" in line, f"{name}: {line.strip()}"
