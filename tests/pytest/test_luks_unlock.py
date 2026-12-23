@@ -223,6 +223,27 @@ class TestLuksUnlock(unittest.TestCase):
         actual_calls = [(call[0][0], call[1].get("input")) for call in mock_run.call_args_list]
         self.assertEqual(actual_calls, expected_calls)
 
+    def _run_qemu(self, after_passphrase):
+        """run_qemu with a prompt on serial, then these (brightness, hash) frames."""
+        frames = iter([(13.0, "prompt"), *after_passphrase])
+        serial = iter(["plymouth"])
+        with (
+            patch("luks_unlock.qemu_screendump", side_effect=lambda *_: next(frames)),
+            patch("luks_unlock.qemu_check_serial", side_effect=lambda *_: next(serial, "")),
+            patch("luks_unlock.qemu_send_passphrase"),
+            patch("os.path.exists", return_value=True),
+            patch("time.sleep"),
+            patch("shutil.copy2"),
+            self.assertRaises(SystemExit) as stop,
+        ):
+            luks_unlock.run_qemu("/tmp/sock", "pass", "/tmp/serial.log")
+        return stop.exception.code
+
+    def test_run_qemu_waits_for_the_greeter_after_a_dark_screen(self):
+        # Run 51198754378: black between Plymouth and the greeter for 2 polls.
+        dark, greeter = (0.0, "black"), (53.8, "greeter")
+        self.assertEqual(self._run_qemu([(16.0, "splash"), dark, dark, dark, greeter, greeter]), 0)
+
     # ── main() Routing Tests ───────────────────────────────────────────────────
 
     @patch("sys.exit")
@@ -821,13 +842,12 @@ class TestRunQemu(unittest.TestCase):
             (1.0, "hash2"),   # stable_count 1
             (1.0, "hash2"),   # stable_count 2 -> STABLE_POLLS reached, send passphrase
             (1.0, "hash3"),   # post-passphrase: screen changed
-            (1.0, "hash3"),   # same hash again -> 1 stable poll, GNOME_STABLE_POLLS=1
-        ]
-        with patch("time.time", side_effect=range(0, 20)):
+        ] + [(1.0, "hash3")] * 12  # dark until DARK_STABLE_POLLS
+        with patch("time.time", side_effect=range(0, 30)):
             with self.assertRaises(SystemExit) as cm:
                 luks_unlock.run_qemu("/tmp/sock", "secret", "/tmp/serial.log")
         mock_send.assert_called_once_with("/tmp/sock", "secret")
-        self.assertIn(cm.exception.code, (0, 2))
+        self.assertEqual(cm.exception.code, 2)
 
     @patch("luks_unlock.qemu_screendump")
     @patch("luks_unlock.qemu_check_serial")
@@ -884,13 +904,10 @@ class TestRunQemu(unittest.TestCase):
     def test_post_passphrase_framebuffer_dark_suspects_emergency(
         self, mock_sleep, mock_serial, mock_dump, mock_send, mock_copy
     ):
-        mock_serial.side_effect = ["plymouth", "", "", ""]
-        mock_dump.side_effect = [
-            (1.0, "plymouth-hash"),
-            (0.2, "changed-hash"),
-            (0.2, "changed-hash"),
-        ]
-        with patch("time.time", side_effect=range(0, 20)):
+        # Black for DARK_STABLE_POLLS polls after the screen changed.
+        mock_serial.side_effect = ["plymouth"] + [""] * 13
+        mock_dump.side_effect = [(1.0, "plymouth-hash")] + [(0.2, "changed-hash")] * 13
+        with patch("time.time", side_effect=range(0, 30)):
             with self.assertRaises(SystemExit) as cm:
                 luks_unlock.run_qemu("/tmp/sock", "secret", "/tmp/serial.log")
         self.assertEqual(cm.exception.code, 2)
