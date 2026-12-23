@@ -399,12 +399,19 @@ def run_qemu(monitor_sock: str, passphrase: str, serial_log: str):
         # frames — 1 stable poll is sufficient to confirm the screen settled.
         GNOME_THRESHOLD    = 1.8
         GNOME_STABLE_POLLS = 1   # 1 stable poll is enough; the greeter keeps rendering
+        # The screen is black between Plymouth and the greeter. An emergency
+        # shell shows text, so a blank frame is no verdict: keep polling.
+        BLANK_THRESHOLD    = 0.05
         if md5 == prev_hash:
             gnome_stable_count += 1
         else:
             gnome_stable_count = 0
 
-        if screen_changed and gnome_stable_count >= GNOME_STABLE_POLLS:
+        if (
+            screen_changed
+            and brightness >= BLANK_THRESHOLD
+            and gnome_stable_count >= GNOME_STABLE_POLLS
+        ):
             if brightness > GNOME_THRESHOLD:
                 print(
                     f"[luks-unlock] RESULT: boot succeeded"
