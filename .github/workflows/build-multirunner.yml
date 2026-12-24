@@ -18,6 +18,16 @@ on:
     - cron: '0 16 * * *'
   workflow_dispatch:
     inputs:
+      arch:
+        # aarch64 is a build check: it compiles, exports and lints the image
+        # on GitHub's arm runners and publishes nothing. There is no aarch64
+        # live ISO, so boot_test has no effect. The schedule builds x86_64.
+        description: 'Architecture (aarch64 publishes nothing)'
+        type: choice
+        default: x86_64
+        options:
+          - x86_64
+          - aarch64
       push_image:
         description: 'Push OCI image to GHCR'
         type: boolean
@@ -71,7 +81,7 @@ env:
   BST2_IMAGE: registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2@sha256:3e1d4973335903b36c7eacfcaa1e90526e1198e90df2d969d03995039fa15b3b  # bst2:0fadcdcabdb66c7b6cd3721072fd41abe38f5c10
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.arch || 'x86_64' }}
   # This build regularly takes multiple hours; main gets pushed to several
   # times a day. cancel-in-progress:true meant every push evicted whatever
   # build was in flight, so the pipeline effectively never completed (#66).
@@ -143,6 +153,8 @@ jobs:
     with:
       image_name: xfce-linux
       bst_target: oci/xfce-linux.bst
+      # bst-ci keeps the aarch64 caches under an -aarch64 suffix.
+      arch: ${{ inputs.arch || 'x86_64' }}
       bst2_image: registry.gitlab.com/freedesktop-sdk/infrastructure/freedesktop-sdk-docker-images/bst2@sha256:3e1d4973335903b36c7eacfcaa1e90526e1198e90df2d969d03995039fa15b3b  # bst2:0fadcdcabdb66c7b6cd3721072fd41abe38f5c10
       num_chunks: ${{ inputs.num_chunks || '10' }}
       core_split: "200"
@@ -260,7 +272,7 @@ jobs:
     # 4.9, and the exported root then failed the ownership check on /etc/hosts,
     # /etc/resolv.conf and /run (run 51039172911).
     runs-on: >-
-      ${{ (inputs.runner == 'runs-on'
+      ${{ inputs.arch == 'aarch64' && 'ubuntu-26.04-arm' || (inputs.runner == 'runs-on'
       || (github.event_name == 'schedule' || inputs.runner == 'default') && vars.BST_RUNNER == 'runs-on')
       && format('runs-on={0}/runner=bst-amd64/image=ubuntu26-full-x64', github.run_id) || 'ubuntu-26.04' }}
     timeout-minutes: 360
@@ -341,6 +353,8 @@ jobs:
       - name: Pull the element cache
         id: element_cache
         continue-on-error: true
+        env:
+          ARCH_SUFFIX: ${{ inputs.arch == 'aarch64' && '-aarch64' || '' }}
         run: |
           set -euo pipefail
           BST_CI_COMMIT=$(sed -n 's/^BST_CI_COMMIT=//p' scripts/cas-restore-stream.sh)
@@ -352,7 +366,7 @@ jobs:
             git -C "$dir" checkout -q FETCH_HEAD
           fi
           mkdir -p ~/.cache/buildstream
-          base=$(python3 "$dir/scripts/element_cache.py" ref "$GITHUB_REPOSITORY" "$IMAGE_NAME" "")
+          base=$(python3 "$dir/scripts/element_cache.py" ref "$GITHUB_REPOSITORY" "$IMAGE_NAME" "${ARCH_SUFFIX:-}")
           python3 "$dir/scripts/element_cache.py" pull ~/.cache/buildstream "$base" \
             --plan-keys "$RUNNER_TEMP/plan/plan-keys.txt" --graph-keys "$RUNNER_TEMP/plan/graph-keys.txt" \
             --missing "$RUNNER_TEMP/missing.txt"
@@ -373,10 +387,11 @@ jobs:
           # The rolling tag this run writes: latest on main, ref-<hash> on
           # another ref (tuna-os/bst-ci#218). Restore it before main's tags.
           CACHE_TAG: ${{ needs.multirunner.outputs.cache_tag || 'latest' }}
+          ARCH_SUFFIX: ${{ inputs.arch == 'aarch64' && '-aarch64' || '' }}
         run: |
           mkdir -p ~/.cache/buildstream
           REPO_LOWER=$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')
-          BASE="ghcr.io/${REPO_LOWER}/cache-${IMAGE_NAME}"
+          BASE="ghcr.io/${REPO_LOWER}/cache-${IMAGE_NAME}${ARCH_SUFFIX:-}"
 
           # Streamed, never staged: `oras pull -o .` wrote each tarball (up to
           # 28 GB compressed, ~266 GB across core + ten chunks on 2026-09-10) to
@@ -572,7 +587,7 @@ jobs:
       # and linted here on the unsigned image. A publishing run does it in
       # `publish`, over the signed image.
       - name: Build + lint variant images (no publish)
-        if: ${{ !((github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image)) }}
+        if: ${{ !((github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && inputs.arch != 'aarch64' && (github.event_name != 'workflow_dispatch' || inputs.push_image)) }}
         env:
           OCI_IMAGE_REVISION: ${{ github.sha }}
           OCI_IMAGE_VERSION: latest
@@ -588,7 +603,7 @@ jobs:
       # exported above (no payload_ref file, so iso-sd-boot uses
       # localhost/xfce-linux:latest). boot_test boots it. Nothing is pushed.
       - name: Build live ISO from the exported image
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.boot_test }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.boot_test && inputs.arch != 'aarch64' }}
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq podman buildah mtools xorriso skopeo
@@ -600,7 +615,7 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" /var/iso-build
 
       - name: Upload the live ISO for boot_test
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.boot_test }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.boot_test && inputs.arch != 'aarch64' }}
         uses: actions/upload-artifact@v7.0.2
         with:
           name: boot-test-iso
@@ -624,7 +639,7 @@ jobs:
       # image.
       - name: Keep the variant layer trees
         id: variant_trees
-        if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
+        if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && inputs.arch != 'aarch64' && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
         run: |
           set -euo pipefail
           trees=()
@@ -634,7 +649,7 @@ jobs:
           echo "artifact_name=variant-trees-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
 
       - name: Upload the variant layer trees
-        if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
+        if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && inputs.arch != 'aarch64' && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
         uses: actions/upload-artifact@v7.0.2
         with:
           name: ${{ steps.variant_trees.outputs.artifact_name }}
@@ -644,7 +659,7 @@ jobs:
 
       - name: Stage the unsigned image
         id: stage
-        if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
+        if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && inputs.arch != 'aarch64' && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           STEPS_EXPORT_OUTPUTS_IMAGE_REF: ${{ steps.export.outputs.image_ref }}
@@ -670,7 +685,7 @@ jobs:
   boot_test:
     name: Boot the live ISO, install and log in
     needs: build_final
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.boot_test }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.boot_test && inputs.arch != 'aarch64' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 90
     permissions:
