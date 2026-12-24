@@ -85,3 +85,9 @@ config:
     # Dakota's artifacts anyway.
 
     vm/mesa-default.bst: core/mesa-default.bst
+
+    # Apple Silicon (docs/aurora.md).
+    (?):
+    - aurora == true:
+        components/linux.bst: aurora/linux.bst
+        vm/mesa-default.bst: aurora/mesa-default.bst
