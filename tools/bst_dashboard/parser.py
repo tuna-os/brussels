@@ -26,8 +26,9 @@ BUILD_LOG_RE = re.compile(r"[a-z0-9_\-]+(?:/[a-zA-Z0-9_.\-]+)+\.log$")
 
 # Pipeline Summary lines
 PIPELINE_SUMMARY_RE = re.compile(r"^Pipeline Summary\s*$")
-SUMMARY_TOTAL_RE    = re.compile(r"^\s+Total:\s+(\d+)")
-SUMMARY_QUEUE_RE    = re.compile(r"^\s+(Pull|Build) Queue:\s+processed (\d+), skipped (\d+), failed (\d+)")
+# int() raises above 4300 digits, so the counts that are converted are bounded.
+SUMMARY_TOTAL_RE    = re.compile(r"^\s+Total:\s+(\d{1,18})\b")
+SUMMARY_QUEUE_RE    = re.compile(r"^\s+(Pull|Build) Queue:\s+processed (\d+), skipped (\d+), failed (\d{1,18})\b")
 
 # Failure Summary element lines: "    xfce-linux/foo.bst:", or with one or more
 # junction prefixes, "    gnome-build-meta.bst:core/foo.bst:"
