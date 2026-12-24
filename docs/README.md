@@ -39,6 +39,8 @@ top-level docs instead:
   into one layer per component
 - **[`migration-brussels.md`](migration-brussels.md)** — the rename from XFCE
   Linux, the `xfce-linux` image alias, and how to switch
+- **[`aurora.md`](aurora.md)** — the opt-in Apple Silicon build on the Aurora
+  Silicon kernel and Mesa, and what it does not yet prove.
 - **[`signing.md`](signing.md)** — the keyless cosign signature of the
   images, how to check it, and why `bootc` does not enforce it.
 - **[adr/](adr/)** — architecture decision records (for example,

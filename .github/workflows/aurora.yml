@@ -51,7 +51,7 @@ jobs:
       - name: Free disk space
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          sudo docker image prune --all --force >/dev/null || true
+          sudo docker image prune --all --force || true
           df -h /
 
       # elements/aurora/initramfs-deps.bst copies an upstream list. Anything the
