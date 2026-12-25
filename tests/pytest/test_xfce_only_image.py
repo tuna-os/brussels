@@ -44,6 +44,7 @@ def test_export_removes_every_gnome_session_entry_while_it_squashes():
     assert "--squash-all" in text
     for path in (
         "/usr/share/wayland-sessions/gnome*.desktop",
+        "/usr/share/wayland-sessions/weston*.desktop",
         "/usr/share/xsessions/gnome*.desktop",
         "/usr/share/applications/gnome-initial-setup.desktop",
         "/usr/share/applications/org.gnome.Tour.desktop",
@@ -56,6 +57,8 @@ def test_export_stops_if_xfwl4_is_missing_or_a_gnome_session_survives():
     text = export_recipe()
     assert "test -f /usr/share/wayland-sessions/xfwl4.desktop" in text
     assert "! ls /usr/share/wayland-sessions/gnome*.desktop" in text
+    # One session only: regreet preselects the first one it finds, and that was Weston.
+    assert 'test "$(ls /usr/share/wayland-sessions)" = xfwl4.desktop' in text
 
 
 def test_the_layer_makes_no_whiteouts_and_still_requires_xfwl4():
@@ -72,7 +75,7 @@ def test_the_default_session_is_xfwl4_and_nobody_logs_in_automatically():
     assert "initial_session" not in greetd
     # greetd starts regreet on weston's kiosk shell, and regreet lists
     # /usr/share/wayland-sessions, where the only entry is xfwl4.desktop.
-    assert 'command = "weston --shell=kiosk-shell.so -- /usr/bin/regreet"' in greetd
+    assert 'command = "env GTK_USE_PORTAL=0 GDK_DEBUG=no-portals dbus-run-session weston --shell=kiosk-shell.so -- /usr/bin/regreet"' in greetd
     assert "/usr/share/wayland-sessions" in greetd
     assert "resources/xfwl4.desktop.in" in (REPO / "elements" / "xfce-linux" / "xfwl4.bst").read_text()
     assert "|| true" not in "\n".join(
