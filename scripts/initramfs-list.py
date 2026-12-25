@@ -28,6 +28,7 @@ def entries(data):
         if name == "TRAILER!!!":
             return offset
         yield name
+    raise ValueError(f"truncated cpio archive: no TRAILER!!! after offset {offset}")
 
 
 def segments(data):
@@ -52,8 +53,6 @@ def segments(data):
                 end = stop.value
                 break
         yield n, "uncompressed", names
-        if end is None:
-            return
         data = data[end:]
 
 
@@ -74,8 +73,6 @@ def main():
                     except StopIteration as stop:
                         end = stop.value
                         break
-                if end is None:
-                    break
                 rest = rest[end:]
         else:
             print("\n".join(content))
