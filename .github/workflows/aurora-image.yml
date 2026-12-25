@@ -30,7 +30,7 @@ jobs:
     name: Build and check the image
     # A fork's token cannot save the cache, so its build could never finish.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 355
     permissions:
       contents: read
