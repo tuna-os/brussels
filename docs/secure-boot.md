@@ -181,3 +181,17 @@ because an environment secret has the same name.
 | The publish job signs with the real key | Shown with the single-job layout: run 46641629516 (2026-12-01) passed `Add the Secure Boot layer`. The split into `secure_boot_sign` (#352) has not run yet. |
 | The image boots with Secure Boot on | Not shown. |
 | MokManager accepts the certificate on a PC | Not shown. |
+
+### Image-installer runs, 2026-12-22
+
+All of these runs of `image-installer.yml` had Secure Boot off.
+
+- Runs 51035491053 and 51178249746 passed.
+- Runs 51198760314 and 51199444044, which ran later, passed install and
+  unlock. Then they found no user session after login. They ran after the
+  greetd and regreet image of #424 was published.
+- The tunaOS pin of the workflow has moved to the harness fix for that login
+  (tuna-os/tunaOS#6082). No run has shown the fix yet.
+- The published image can still preselect a session other than XFCE at the
+  greeter (#481 is open). Until that changes, a green login stage does not by
+  itself prove that XFCE started.
