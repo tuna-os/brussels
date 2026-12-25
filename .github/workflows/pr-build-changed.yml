@@ -71,7 +71,7 @@ jobs:
 
       - name: Setup ORAS
         if: steps.changed.outputs.elements != ''
-        uses: oras-project/setup-oras@v2.0.4
+        uses: oras-project/setup-oras@v2.0.5
 
       - run: podman pull "$BST2_IMAGE"
         if: steps.changed.outputs.elements != ''
