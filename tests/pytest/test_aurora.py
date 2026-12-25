@@ -1,14 +1,16 @@
-"""Checks for the Apple Silicon (`aurora` option) elements and boot tool."""
+"""Checks for the Apple Silicon (`aurora` option) elements and boot updater."""
 
-import gzip
+import importlib.util
 import os
 import pathlib
+import shutil
 import subprocess
 import tempfile
+import types
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-TOOL = ROOT / "files/aurora/boot/aurora-update-boot"
+BOOTBIN = ROOT / "files/aurora/bootbin"
 
 
 class OptIn(unittest.TestCase):
@@ -18,63 +20,90 @@ class OptIn(unittest.TestCase):
         self.assertIn("default: false", block)
 
 
-class UpdateBoot(unittest.TestCase):
-    def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.tmp = pathlib.Path(temp.name)
-        self.write("boot/aura.bin", b"AURA")
-        self.write("boot/u-boot-nodtb.bin", b"UBOOT")
-        self.write("modules/1.0/dtbs/apple/t8103-j274.dtb", b"DTB1")
-        self.write("modules/1.0/dtbs/apple/t6000-j314s.dtb", b"DTB0")
-        self.write("compatible", b"apple,j274\0apple,t8103\0apple,arm-platform\0")
-        self.write("esp/m1n1/boot.bin", b"OLD")
+class Updater(unittest.TestCase):
+    """files/aurora/bootbin on a stand-in for Aurora's package.
 
-    def write(self, name, data):
-        path = self.tmp / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
+    tunaOS tests the front itself against Aurora's real updater
+    (tests/aurora_updater/bootbin.py).
+    """
 
-    def run_tool(self, *args):
-        env = dict(
-            os.environ,
-            AURORA_BOOT_DIR=str(self.tmp / "boot"),
-            AURORA_MODULES_DIR=str(self.tmp / "modules"),
-            AURORA_DT_COMPATIBLE=str(self.tmp / "compatible"),
-        )
-        return subprocess.run(
-            ["bash", str(TOOL), "--kernel", "1.0", *args],
-            env=env, capture_output=True, text=True,
-        )
+    def test_pins(self):
+        element = (ROOT / "elements/aurora/update-aura.bst").read_text()
+        self.assertRegex(element, r"releases/download/[^/]+/update-aura-\S+\.rpm")
+        self.assertRegex(element, r"\n  ref: [0-9a-f]{64}\n")
 
-    def assert_stage2(self, data):
-        self.assertTrue(data.startswith(b"AURADTB0DTB1"), data)
-        self.assertEqual(gzip.decompress(data[len(b"AURADTB0DTB1"):]), b"UBOOT")
+    def test_install_puts_the_front_on_the_command(self):
+        with tempfile.TemporaryDirectory() as temp:
+            image = pathlib.Path(temp)
+            for name, text in {
+                "usr/bin/update-aura": "source /etc/sysconfig/update-aura\npython3 /usr/libexec/aurora/bootchain.py\n",
+                "usr/lib/systemd/system/aurora-stage2-commit.service": "[Service]\n",
+                "etc/sysconfig/update-aura": "# Aurora's\n",
+            }.items():
+                (image / name).parent.mkdir(parents=True, exist_ok=True)
+                (image / name).write_text(text)
+            subprocess.run(
+                ["bash", str(BOOTBIN / "install-aurora-bootbin.sh")],
+                env={**os.environ, "DESTDIR": str(image)}, check=True,
+            )
+            front = "usr/libexec/tunaos/aurora-bootbin"
+            self.assertIn(f"\nPATH=/{front}:$PATH\n", (image / "etc/sysconfig/update-aura").read_text())
+            for name in ("aurora_bootbin.py", "python3", "refresh"):
+                self.assertTrue(os.access(image / front / name, os.X_OK), name)
 
-    def test_output(self):
-        result = self.run_tool("--output", str(self.tmp / "out.bin"))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assert_stage2((self.tmp / "out.bin").read_bytes())
 
-    def test_install_keeps_the_previous_image(self):
-        result = self.run_tool("--install", str(self.tmp / "esp"))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assert_stage2((self.tmp / "esp/m1n1/boot.bin").read_bytes())
-        self.assertEqual((self.tmp / "esp/m1n1/boot.bin.old").read_bytes(), b"OLD")
+class Front(unittest.TestCase):
+    """What the front adds, over a stand-in for Aurora's Update class."""
 
-    def test_install_refuses(self):
-        cases = {
-            "not a Mac": ("compatible", b"linux,dummy-virt\0"),
-            "ctxr chip": ("compatible", b"apple,j614s\0apple,t8132\0"),
-            "trial pending": ("esp/aura-try", b""),
-        }
-        for label, (name, data) in cases.items():
-            with self.subTest(label):
-                self.setUp()
-                self.write(name, data)
-                result = self.run_tool("--install", str(self.tmp / "esp"))
-                self.assertNotEqual(result.returncode, 0)
-                self.assertEqual((self.tmp / "esp/m1n1/boot.bin").read_bytes(), b"OLD")
+    def front(self, root, env, generations=None):
+        class Refused(Exception):
+            pass
+
+        class Base:
+            def __init__(self, root, env):
+                self.root, self.env = root, env
+
+            def path(self, path):
+                return self.root / str(path).lstrip("/")
+
+            def commit(self):
+                self.verify_stage2(b"", 0)
+                return "committed"
+
+            def verify_stage2(self, payload, offset):
+                pass
+
+            def generation(self, key):
+                return generations[key]
+
+            def trial_paths(self):
+                return None, None, self.root / "receipt"
+
+        spec = importlib.util.spec_from_file_location("front", BOOTBIN / "aurora-bootbin/aurora_bootbin.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        bc = types.SimpleNamespace(Refused=Refused)
+        update = module.bootc_class(bc, Base, composefs=True)(root, env)
+        update.deployments = lambda: dict.fromkeys(generations or {})
+        return update, Refused
+
+    def test_commit_refuses_a_deployment_of_another_dt_abi_generation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            (root / "receipt").write_text('{"generation": 1}')
+            update, _ = self.front(root, {}, {"booted": 1})
+            self.assertEqual(update.commit(), "committed")
+            update, refused = self.front(root, {}, {"booted": 1, "staged": 2})
+            with self.assertRaisesRegex(refused, "generation 2"):
+                update.commit()
+
+    def test_an_esp_mounted_at_boot_is_not_redirected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            update, _ = self.front(root, {"ESP_ROOT": "/boot"})
+            self.assertEqual(update.path(update.env["ESP_ROOT"]), root / "boot")
+            self.assertNotEqual(update.path("/boot"), root / "boot")
+            shutil.rmtree(update.path("/boot"), ignore_errors=True)
 
 
 if __name__ == "__main__":
