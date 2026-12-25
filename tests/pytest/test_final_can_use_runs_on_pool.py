@@ -19,11 +19,12 @@ def _step(name):
 AWS = "runs-on=7/runner=bst-amd64/image=ubuntu26-full-x64"
 
 
-def _runner(event, runner, variable):
+def _runner(event, runner, variable, arch="x86_64"):
     """Evaluate the `runs-on` expression with Python's `and`/`or`."""
     code = re.fullmatch(r"\$\{\{(.*)\}\}", BUILD["jobs"]["build_final"]["runs-on"].strip(), re.S)[1]
     code = re.sub(r"format\('([^']*)', github\.run_id\)", r"'\1'.format(7)", code)
-    for name, value in {"github.event_name": event, "inputs.runner": runner, "vars.BST_RUNNER": variable}.items():
+    for name, value in {"github.event_name": event, "inputs.runner": runner, "vars.BST_RUNNER": variable,
+                        "inputs.arch": arch}.items():
         code = code.replace(name, repr(value))
     code = code.replace("&&", " and ").replace("||", " or ")
     return eval(" ".join(code.split()), {"__builtins__": {}})
@@ -42,6 +43,12 @@ def _runner(event, runner, variable):
 )
 def test_the_variable_or_a_dispatch_chooses_aws(event, runner, variable, expected):
     assert _runner(event, runner, variable) == expected
+
+
+@pytest.mark.parametrize("runner", ["default", "hosted", "runs-on"])
+def test_aarch64_always_builds_on_the_hosted_arm_runner(runner):
+    """The AWS pool is x86_64."""
+    assert _runner("workflow_dispatch", runner, "runs-on", "aarch64") == "ubuntu-26.04-arm"
 
 
 def test_no_event_that_runs_a_pull_request():
