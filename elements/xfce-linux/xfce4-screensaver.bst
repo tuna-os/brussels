@@ -36,7 +36,7 @@ sources:
 - kind: git_repo
   url: xfce:apps/xfce4-screensaver.git
   track: xfce4-screensaver-*
-  ref: xfce4-screensaver-4.20.2-0-g688218e95af75b6af740f42bb2402948f13ecfdd
+  ref: xfce4-screensaver-4.20.3-0-g8a3977fff00cb737ceb7b52b1a59efcbb646b1ac
 
 # Wayland only: the X11 backend needs libXScrnSaver and libxklavier, and
 # this image has no X11 session.
