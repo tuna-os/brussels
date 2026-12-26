@@ -46,7 +46,7 @@ sources:
 - kind: git_repo
   url: github:smithay/smithay.git
   track: master
-  ref: 0316804243e4a37f200b98dfc0c63cc0418fa28f
+  ref: v0.7.0-576-g907cdaa774f9d7d62a2767a4de98bd4c6780df12
   directory: xfwl4/vendor/smithay
 - kind: cargo2
   url: crates:crates

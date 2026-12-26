@@ -26,7 +26,7 @@ sources:
 - kind: git_repo
   url: xfce:apps/xfce4-terminal.git
   track: xfce4-terminal-*
-  ref: xfce4-terminal-1.2.0-0-gbcc92696a1526b85875f03c21b265bd376bce00d
+  ref: xfce4-terminal-1.2.1-0-g8c65365970c487a9d8fd2d06a5913c488c2859b8
 
 # Fail the build instead of silently dropping Wayland support: these
 # features are "auto" upstream and switch off when gtk-layer-shell is absent.
