@@ -64,18 +64,44 @@ def image_layers(layout):
     return [blob(layout, layer["digest"]) for layer in node["layers"]]
 
 
+def whiteouts(layer):
+    """The names that a layer deletes from the layers below it, and the directories it makes opaque."""
+    gone, opaque = [], []
+    with tarfile.open(layer, "r:*") as tar:
+        for member in tar:
+            name = posixpath.normpath(member.name).lstrip("/")
+            base = posixpath.basename(name)
+            parent = posixpath.dirname(name)
+            if base == ".wh..wh..opq":
+                opaque.append(parent + "/" if parent else "")
+            elif base.startswith(".wh."):
+                gone.append(posixpath.join(parent, base[4:]))
+    return gone, opaque
+
+
 def read_image(layers, scratch):
     """Paths of the merged filesystem, its symlinks, and copies of the files to look into."""
     paths, links, kept = set(), {}, {}
+    copies = 0
     for layer in layers:
+        # A whiteout hides what the layers below hold, not what its own layer adds,
+        # wherever the marker stands in the tar, so apply them before the entries.
+        gone, opaque = whiteouts(layer)
+
+        def hidden(path):
+            return (
+                any(path == g or path.startswith(g + "/") for g in gone)
+                or any(path.startswith(prefix) for prefix in opaque)
+            )
+
+        paths = {p for p in paths if not hidden(p)}
+        links = {p: target for p, target in links.items() if not hidden(p)}
+        kept = {p: target for p, target in kept.items() if not hidden(p)}
         with tarfile.open(layer, "r:*") as tar:
             for member in tar:
                 name = posixpath.normpath(member.name).lstrip("/")
                 base = posixpath.basename(name)
-                parent = posixpath.dirname(name)
                 if base.startswith(".wh."):
-                    gone = posixpath.join(parent, base[4:])
-                    paths = {p for p in paths if p != gone and not p.startswith(gone + "/")}
                     continue
                 paths.add(name)
                 if member.issym():
@@ -87,7 +113,8 @@ def read_image(layers, scratch):
                     or name in (BOOTCHAIN, AURA, UBOOT, SYSCONFIG, COMMIT_DROPIN)
                 )
                 if wanted and member.isfile():
-                    target = scratch / str(len(kept))
+                    copies += 1
+                    target = scratch / str(copies)
                     with tar.extractfile(member) as source, open(target, "wb") as out:
                         while chunk := source.read(1 << 20):
                             out.write(chunk)
