@@ -120,5 +120,86 @@ class CheckImage(unittest.TestCase):
         self.assertIn("nvme-apple.ko is not in the initramfs", self.errors(FILES, INITRAMFS[1:]))
 
 
+def tar_layer(path, entries):
+    """A layer tar holding the given names, each with its body; names are written as ./NAME."""
+    with tarfile.open(path, "w") as tar:
+        for name, body in entries:
+            data = body.encode()
+            info = tarfile.TarInfo("./" + name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return path
+
+
+class Whiteouts(unittest.TestCase):
+    BOOT = "usr/lib/aurora-boot"
+
+    def read(self, *layers):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            scratch = root / "scratch"
+            scratch.mkdir()
+            paths = [tar_layer(root / f"l{i}.tar", entries) for i, entries in enumerate(layers)]
+            paths, links, kept = check_image.read_image(paths, scratch)
+            return sorted(paths), links, {name: target.read_text() for name, target in kept.items()}
+
+    def lower(self):
+        return [(f"{self.BOOT}/aura.bin", "aura 1.0"), (f"{self.BOOT}/u-boot-nodtb.bin", "u-boot 1")]
+
+    def test_opaque_whiteout_hides_lower_entries_and_keeps_its_own(self):
+        # The marker comes after the entry its own layer adds.
+        upper = [(f"{self.BOOT}/new", ""), (f"{self.BOOT}/.wh..wh..opq", "")]
+        paths, _, kept = self.read(self.lower(), upper)
+        self.assertEqual(paths, [f"{self.BOOT}/new"])
+        self.assertEqual(kept, {})
+
+    def test_opaque_whiteout_keeps_what_is_outside_its_directory(self):
+        upper = [(f"{self.BOOT}/.wh..wh..opq", ""), (f"{self.BOOT}/new", "")]
+        paths, _, _ = self.read(self.lower() + [("usr/lib/aurora-boot-other/x", "")], upper)
+        self.assertEqual(paths, ["usr/lib/aurora-boot-other/x", f"{self.BOOT}/new"])
+
+    def test_whiteout_drops_the_file_from_kept(self):
+        paths, _, kept = self.read(self.lower(), [(f"{self.BOOT}/.wh.aura.bin", "")])
+        self.assertEqual(paths, [f"{self.BOOT}/u-boot-nodtb.bin"])
+        self.assertEqual(kept, {f"{self.BOOT}/u-boot-nodtb.bin": "u-boot 1"})
+
+    def test_whiteout_of_a_directory_drops_its_files_from_kept(self):
+        paths, _, kept = self.read(self.lower(), [("usr/lib/.wh.aurora-boot", "")])
+        self.assertEqual(paths, [])
+        self.assertEqual(kept, {})
+
+    def test_whiteout_drops_symlinks_under_it(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = pathlib.Path(temp)
+            scratch = root / "scratch"
+            scratch.mkdir()
+            lower = root / "l0.tar"
+            with tarfile.open(lower, "w") as tar:
+                info = tarfile.TarInfo(f"./{self.BOOT}/link")
+                info.type, info.linkname = tarfile.SYMTYPE, "aura.bin"
+                tar.addfile(info)
+            upper = tar_layer(root / "l1.tar", [(f"{self.BOOT}/.wh..wh..opq", "")])
+            paths, links, _ = check_image.read_image([lower, upper], scratch)
+            self.assertEqual((paths, links), (set(), {}))
+
+    def test_a_later_layer_can_add_a_path_back(self):
+        layers = [
+            self.lower(),
+            [(f"{self.BOOT}/.wh.aura.bin", "")],
+            [(f"{self.BOOT}/aura.bin", "aura 2.0")],
+        ]
+        paths, _, kept = self.read(*layers)
+        self.assertEqual(paths, [f"{self.BOOT}/aura.bin", f"{self.BOOT}/u-boot-nodtb.bin"])
+        self.assertEqual(kept, {
+            f"{self.BOOT}/aura.bin": "aura 2.0",
+            f"{self.BOOT}/u-boot-nodtb.bin": "u-boot 1",
+        })
+
+    def test_a_layer_keeps_what_it_adds_before_its_whiteout(self):
+        upper = [(f"{self.BOOT}/aura.bin", "aura 2.0"), (f"{self.BOOT}/.wh.aura.bin", "")]
+        _, _, kept = self.read(self.lower(), upper)
+        self.assertEqual(kept[f"{self.BOOT}/aura.bin"], "aura 2.0")
+
+
 if __name__ == "__main__":
     unittest.main()
