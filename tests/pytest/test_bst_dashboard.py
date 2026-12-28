@@ -728,3 +728,71 @@ def test_do_get_unknown_path_serves_html(dashboard):
     handler.send_response.assert_called_once_with(200)
     assert handler.wfile.getvalue() == dashboard.HTML.encode()
 
+
+
+def _post_with_length(dashboard, monkeypatch, length, headers=None):
+    start = mock.Mock(return_value=True)
+    monkeypatch.setattr(dashboard, "start_build", start)
+    handler = _make_handler(dashboard, "/api/start")
+    handler.headers["Content-Length"] = length
+    handler.headers.update(headers or {})
+    handler.rfile = mock.Mock()
+
+    handler.do_POST()
+
+    return handler, start
+
+
+@pytest.mark.parametrize(
+    "length", ["abc", "-1", "", " ", "1.5", "+5", "0x10", "\u00b2"]
+)
+def test_do_post_content_length_malformed_gets_400_without_read(dashboard, monkeypatch, length):
+    handler, start = _post_with_length(dashboard, monkeypatch, length)
+
+    handler.send_response.assert_called_once_with(400)
+    handler.rfile.read.assert_not_called()
+    start.assert_not_called()
+
+
+@pytest.mark.parametrize("length", ["65537", str(10**12), "9" * 40])
+def test_do_post_content_length_over_cap_gets_413_without_read(dashboard, monkeypatch, length):
+    handler, start = _post_with_length(dashboard, monkeypatch, length)
+
+    handler.send_response.assert_called_once_with(413)
+    handler.rfile.read.assert_not_called()
+    start.assert_not_called()
+
+
+def test_do_post_content_length_cross_origin_gets_403_before_length_parse(dashboard, monkeypatch):
+    handler, start = _post_with_length(
+        dashboard,
+        monkeypatch,
+        "-1",
+        {"Host": "localhost:8765", "Origin": "https://example.com"},
+    )
+
+    handler.send_response.assert_called_once_with(403)
+    handler.rfile.read.assert_not_called()
+    start.assert_not_called()
+
+
+def test_do_post_content_length_at_cap_is_read_and_served(dashboard, monkeypatch):
+    start = mock.Mock(return_value=True)
+    monkeypatch.setattr(dashboard, "start_build", start)
+    handler = _make_handler(dashboard, "/api/start", b"x" * 65536)
+
+    handler.do_POST()
+
+    handler.send_response.assert_called_once_with(200)
+    assert handler.rfile.read() == b""
+    start.assert_called_once()
+
+
+def test_do_post_content_length_missing_is_treated_as_empty(dashboard, monkeypatch):
+    monkeypatch.setattr(dashboard, "start_build", lambda: True)
+    handler = _make_handler(dashboard, "/api/start")
+    del handler.headers["Content-Length"]
+
+    handler.do_POST()
+
+    handler.send_response.assert_called_once_with(200)
