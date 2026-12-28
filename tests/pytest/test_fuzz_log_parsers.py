@@ -18,7 +18,7 @@ from hypothesis import strategies as st  # noqa: E402
 from tools.bst_dashboard import State, parse_line  # noqa: E402
 
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "compare_plan_pulls.py"
-spec = importlib.util.spec_from_file_location("compare_plan_pulls", SCRIPT)
+spec = importlib.util.spec_from_file_location("scripts.compare_plan_pulls", SCRIPT)
 compare = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(compare)
 
