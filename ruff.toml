@@ -1,5 +1,7 @@
 target-version = "py311"
 line-length = 120
+# mutmut writes its mutated copy of the repo here (docs/mutation-testing.md).
+extend-exclude = ["mutants"]
 
 [lint]
 select = ["E", "F", "W"]

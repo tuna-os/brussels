@@ -97,6 +97,9 @@ just build
 just lint
 ```
 
+`scripts/compare_plan_pulls.py` has a manual mutation-testing run that is not
+part of CI: see [`docs/mutation-testing.md`](docs/mutation-testing.md).
+
 Shell, YAML, workflow, and Renovate changes are also checked by ShellCheck,
 yamllint, actionlint, and `renovate-config-validator` in CI. See
 [`docs/ci-and-iso-pipeline.md`](docs/ci-and-iso-pipeline.md#guard-rails-what-stops-a-bad-commit)

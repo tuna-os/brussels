@@ -34,6 +34,9 @@ top-level docs instead:
 - **[ci-and-iso-pipeline.md](ci-and-iso-pipeline.md)** — the full CI to
   image to ISO chain, with a log of past problems and fixes. Update this
   file when you fix a CI or ISO bug (see AGENTS.md's CI gate rules).
+- **[`mutation-testing.md`](mutation-testing.md)** — how to run `mutmut` on
+  `scripts/compare_plan_pulls.py`, the script that gives the verdict of the
+  cache diagnosis, and what its surviving mutants mean.
 - **[`chunkah-ownership.md`](chunkah-ownership.md)** — how the build
   records the component of each file, so that Chunkah splits the image
   into one layer per component

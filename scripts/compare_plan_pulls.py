@@ -111,7 +111,7 @@ def collect(logs):
 
 def decide(plan_files, plan, logs, rows, pull_results):
     """Return (verdict, reason)."""
-    missing = None
+    missing = None  # pragma: no mutate  (None and "" are both "nothing missing")
     if not plan_files:
         missing = "no plan-artifacts.txt: the artifact is gone, or the run planned without asking the remotes"
     elif not plan:
