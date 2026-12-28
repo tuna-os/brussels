@@ -17,6 +17,7 @@ Options:
 """
 
 import os
+import re
 import sys
 import time
 import json
@@ -85,6 +86,8 @@ PORT        = _args.port      or int(os.environ.get("BST_DASHBOARD_PORT", "8765"
 # Loopback unless asked otherwise: the API starts and stops a privileged build
 # and has no authentication. Caddy and Tailscale Serve both proxy to loopback.
 BIND        = _args.bind      or os.environ.get("BST_DASHBOARD_BIND",   "127.0.0.1")
+# POST bodies are ignored; a client may send at most this many bytes of one.
+MAX_POST_BODY = 64 * 1024
 BST_TARGET  = _args.target    or os.environ.get("BST_TARGET",           "oci/xfce-linux.bst")
 PROJECT_DIR = _args.project   or os.environ.get("BST_PROJECT",          os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BST2_IMAGE  = _args.bst_image or os.environ.get("BST2_IMAGE",           _DEFAULT_BST2_IMAGE)
@@ -398,6 +401,14 @@ class Handler(BaseHTTPRequestHandler):
             path = path[4:] or "/"
         return path, query
 
+    def _reject(self, status: int):
+        """Answer an error and drop the connection: the body was not read."""
+        self.close_connection = True
+        self.send_response(status)
+        self.send_header("Content-Length", "0")
+        self.send_header("Connection", "close")
+        self.end_headers()
+
     def _same_origin(self) -> bool:
         """Refuse a POST that a page on another site made the browser send.
 
@@ -412,12 +423,20 @@ class Handler(BaseHTTPRequestHandler):
         return bool(origin_host) and origin_host in hosts
 
     def do_POST(self):
-        length = int(self.headers.get("Content-Length", 0))
-        self.rfile.read(length)
+        # Check the origin first, then the length: both are client input and
+        # neither may make this thread read an unbounded or negative size.
         if not self._same_origin():
-            self.send_response(403)
-            self.end_headers()
+            self._reject(403)
             return
+        raw_length = self.headers.get("Content-Length", "0")
+        if not re.fullmatch(r"[0-9]+", raw_length):
+            self._reject(400)
+            return
+        # Test the digit count first: int() refuses strings beyond 4300 digits.
+        if len(raw_length.lstrip("0")) > 6 or int(raw_length) > MAX_POST_BODY:
+            self._reject(413)
+            return
+        self.rfile.read(int(raw_length))
         path, _ = self._norm_path()
         if path == "/api/start":
             ok = start_build()
