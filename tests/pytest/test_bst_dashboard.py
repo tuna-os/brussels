@@ -360,6 +360,24 @@ def test_stop_build_swallows_podman_stop_errors(raw_dashboard, monkeypatch):
     assert raw_dashboard.stop_build() is False
 
 
+def test_stop_build_passes_each_container_id_separately(raw_dashboard, monkeypatch):
+    raw_dashboard.BUILD_PROC = None
+    run = mock.Mock(return_value=mock.Mock(stdout="aaa111\nbbb222\n", returncode=0))
+    monkeypatch.setattr(raw_dashboard.subprocess, "run", run)
+
+    assert raw_dashboard.stop_build() is True
+    assert run.call_args[0][0] == ["podman", "stop", "aaa111", "bbb222"]
+
+
+def test_stop_build_returns_false_when_podman_stop_fails(raw_dashboard, monkeypatch):
+    raw_dashboard.BUILD_PROC = None
+    monkeypatch.setattr(raw_dashboard, "_bst_container_id", lambda: "cid123")
+    monkeypatch.setattr(raw_dashboard.subprocess, "run",
+                        lambda *a, **k: mock.Mock(returncode=125))
+
+    assert raw_dashboard.stop_build() is False
+
+
 # ── cmake/rust progress enrichment ──────────────────────────────────────────
 
 
@@ -501,6 +519,19 @@ def test_bst_container_stats_parses_mib(raw_dashboard, monkeypatch):
 
     assert cpu == 3.0
     assert mem == int(256.00 * (1 << 20))
+
+
+def test_bst_container_stats_sums_two_containers(raw_dashboard, monkeypatch):
+    def _run(cmd, **k):
+        assert cmd[-2:] == ["aaa111", "bbb222"]
+        return mock.Mock(stdout="12.5%,1.00GiB / 31.7GiB\n3.0%,256.00MiB / 31.7GiB\n")
+
+    monkeypatch.setattr(raw_dashboard.subprocess, "run", _run)
+
+    cpu, mem = raw_dashboard._bst_container_stats("aaa111\nbbb222")
+
+    assert cpu == 15.5
+    assert mem == (1 << 30) + 256 * (1 << 20)
 
 
 def test_bst_container_stats_returns_none_on_empty_output(raw_dashboard, monkeypatch):
