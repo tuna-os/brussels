@@ -62,24 +62,27 @@ def cpu_percentages(
 def parse_podman_stats(output: str) -> tuple[float | None, int | None]:
     """Parse `podman stats --format "{{.CPUPerc}},{{.MemUsage}}"` output.
 
-    Return (cpu_pct, mem_bytes), or (None, None) when the output is empty or
-    malformed.
+    There is one line per container. Return the summed (cpu_pct, mem_bytes),
+    or (None, None) when the output is empty or has a malformed line.
     """
     try:
-        line = output.strip()
-        if not line:
+        cpu_total, mem_total = 0.0, 0
+        lines = output.strip().splitlines()
+        if not lines:
             return None, None
-        cpu_str, mem_str = line.split(",", 1)
-        cpu = float(cpu_str.strip().rstrip("%"))
-        # mem_str like "1.23GiB / 31.7GiB" — grab the used part
-        mem_used_str = mem_str.split("/")[0].strip()
-        mul = 1
-        for suffix, factor in _MEM_SUFFIXES:
-            if mem_used_str.endswith(suffix):
-                mul = factor
-                mem_used_str = mem_used_str[: -len(suffix)]
-                break
-        return cpu, int(float(mem_used_str) * mul)
+        for line in lines:
+            cpu_str, mem_str = line.split(",", 1)
+            cpu_total += float(cpu_str.strip().rstrip("%"))
+            # mem_str like "1.23GiB / 31.7GiB" — grab the used part
+            mem_used_str = mem_str.split("/")[0].strip()
+            mul = 1
+            for suffix, factor in _MEM_SUFFIXES:
+                if mem_used_str.endswith(suffix):
+                    mul = factor
+                    mem_used_str = mem_used_str[: -len(suffix)]
+                    break
+            mem_total += int(float(mem_used_str) * mul)
+        return cpu_total, mem_total
     except Exception:
         return None, None
 

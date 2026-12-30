@@ -103,7 +103,7 @@ _sysinfo = {"cpu_pct": 0.0, "cpu_cores": [], "mem_used": 0, "mem_total": 0,
 _cpu_prev: list[tuple[int, int]] = []   # list of (idle_ticks, total_ticks)
 
 def _bst_container_id() -> str:
-    """Return container ID of any running BST2 container, or empty string."""
+    """Return the IDs of all running BST2 containers, one per line, or ""."""
     try:
         result = subprocess.run(
             ["podman", "ps", "-q", "--filter", f"ancestor={BST2_IMAGE}"],
@@ -155,11 +155,12 @@ def stop_build() -> bool:
         if BUILD_PROC is not None and BUILD_PROC.poll() is None:
             BUILD_PROC.terminate()
             killed = True
-        cid = _bst_container_id()
-        if cid:
+        cids = _bst_container_id().split()
+        if cids:
             try:
-                subprocess.run(["podman", "stop", cid], timeout=10)
-                killed = True
+                result = subprocess.run(["podman", "stop", *cids], timeout=10)
+                if result.returncode == 0:
+                    killed = True
             except Exception:
                 pass
         return killed
@@ -258,13 +259,13 @@ _get_cpu_temp = telemetry.read_cpu_temp
 
 
 def _bst_container_stats(cid: str) -> tuple[float | None, int | None]:
-    """Return (cpu_pct, mem_bytes) for the running BST container, or (None, None)."""
+    """Return (cpu_pct, mem_bytes) summed over the BST containers, or (None, None)."""
     if not cid:
         return None, None
     try:
         r = subprocess.run(
             ["podman", "stats", "--no-stream", "--format",
-             "{{.CPUPerc}},{{.MemUsage}}", cid],
+             "{{.CPUPerc}},{{.MemUsage}}", *cid.split()],
             capture_output=True, text=True, timeout=3,
         )
     except Exception:
