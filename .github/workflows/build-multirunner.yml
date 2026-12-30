@@ -797,9 +797,15 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$UNSIGNED_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::not a digest: ${UNSIGNED_DIGEST}"; exit 1; }
-          echo "$GITHUB_TOKEN" | sudo podman login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
-          sudo podman pull "${IMAGE_REGISTRY}/${STAGING_NAME}@${UNSIGNED_DIGEST}"
-          sudo podman tag "${IMAGE_REGISTRY}/${STAGING_NAME}@${UNSIGNED_DIGEST}" localhost/secure-boot-signing:latest
+          ref="${IMAGE_REGISTRY}/${STAGING_NAME}@${UNSIGNED_DIGEST}"
+          pulled=false
+          for i in 1 2 3 4 5; do
+            if echo "$GITHUB_TOKEN" | sudo podman login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin \
+              && sudo podman pull "$ref"; then pulled=true; break; fi
+            if [ "$i" -lt 5 ]; then echo "Retry $i..."; sleep $((i * 15)); fi
+          done
+          [ "$pulled" = true ] || { echo "::error::login or pull of ${ref} failed five times"; exit 1; }
+          sudo podman tag "$ref" localhost/secure-boot-signing:latest
 
       - name: Add the Secure Boot layer
         env:
@@ -885,9 +891,15 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SIGNED_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::not a digest: ${SIGNED_DIGEST}"; exit 1; }
-          echo "$GITHUB_TOKEN" | sudo podman login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin
-          sudo podman pull "${IMAGE_REGISTRY}/${STAGING_NAME}@${SIGNED_DIGEST}"
-          sudo podman tag "${IMAGE_REGISTRY}/${STAGING_NAME}@${SIGNED_DIGEST}" "localhost/${IMAGE_NAME}:latest"
+          ref="${IMAGE_REGISTRY}/${STAGING_NAME}@${SIGNED_DIGEST}"
+          pulled=false
+          for i in 1 2 3 4 5; do
+            if echo "$GITHUB_TOKEN" | sudo podman login ghcr.io --username "${GITHUB_ACTOR}" --password-stdin \
+              && sudo podman pull "$ref"; then pulled=true; break; fi
+            if [ "$i" -lt 5 ]; then echo "Retry $i..."; sleep $((i * 15)); fi
+          done
+          [ "$pulled" = true ] || { echo "::error::login or pull of ${ref} failed five times"; exit 1; }
+          sudo podman tag "$ref" "localhost/${IMAGE_NAME}:latest"
 
       - name: Checkout the Secure Boot tooling
         if: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/stable') && (github.event_name != 'workflow_dispatch' || inputs.push_image) }}
