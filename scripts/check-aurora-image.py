@@ -82,6 +82,7 @@ def whiteouts(layer):
 def read_image(layers, scratch):
     """Paths of the merged filesystem, its symlinks, and copies of the files to look into."""
     paths, links, kept = set(), {}, {}
+    parents = set()  # names with something below them, to skip the scan for all others
     copies = 0
     for layer in layers:
         # A whiteout hides what the layers below hold, not what its own layer adds,
@@ -103,6 +104,18 @@ def read_image(layers, scratch):
                 base = posixpath.basename(name)
                 if base.startswith(".wh."):
                     continue
+                # The entry replaces what the layers below hold at this name.
+                kept.pop(name, None)
+                if not member.isdir() and name in parents:
+                    parents.remove(name)
+                    below = name + "/"
+                    paths = {p for p in paths if not p.startswith(below)}
+                    links = {p: target for p, target in links.items() if not p.startswith(below)}
+                    kept = {p: target for p, target in kept.items() if not p.startswith(below)}
+                parent = posixpath.dirname(name)
+                while parent and parent not in parents:
+                    parents.add(parent)
+                    parent = posixpath.dirname(parent)
                 paths.add(name)
                 if member.issym():
                     links[name] = member.linkname
@@ -112,7 +125,7 @@ def read_image(layers, scratch):
                     base == "initramfs.img" or (base == "config" and "/modules/" in name)
                     or name in (BOOTCHAIN, AURA, UBOOT, SYSCONFIG, COMMIT_DROPIN)
                 )
-                if wanted and member.isfile():
+                if wanted and (member.isfile() or member.islnk()):
                     copies += 1
                     target = scratch / str(copies)
                     with tar.extractfile(member) as source, open(target, "wb") as out:

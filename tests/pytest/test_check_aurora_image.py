@@ -121,11 +121,19 @@ class CheckImage(unittest.TestCase):
 
 
 def tar_layer(path, entries):
-    """A layer tar holding the given names, each with its body; names are written as ./NAME."""
+    """A layer tar holding the given names, each with its body; names are written as ./NAME.
+
+    A body that is a (tar type, target) pair makes a link or a directory.
+    """
     with tarfile.open(path, "w") as tar:
         for name, body in entries:
-            data = body.encode()
             info = tarfile.TarInfo("./" + name)
+            if isinstance(body, tuple):
+                info.type, target = body
+                info.linkname = "./" + target if info.type == tarfile.LNKTYPE else target
+                tar.addfile(info)
+                continue
+            data = body.encode()
             info.size = len(data)
             tar.addfile(info, io.BytesIO(data))
     return path
@@ -199,6 +207,39 @@ class Whiteouts(unittest.TestCase):
         upper = [(f"{self.BOOT}/aura.bin", "aura 2.0"), (f"{self.BOOT}/.wh.aura.bin", "")]
         _, _, kept = self.read(self.lower(), upper)
         self.assertEqual(kept[f"{self.BOOT}/aura.bin"], "aura 2.0")
+
+    def test_a_symlink_over_a_file_drops_it_from_kept(self):
+        upper = [(f"{self.BOOT}/aura.bin", (tarfile.SYMTYPE, "gone"))]
+        _, links, kept = self.read(self.lower(), upper)
+        self.assertEqual(links, {f"{self.BOOT}/aura.bin": "gone"})
+        self.assertEqual(kept, {f"{self.BOOT}/u-boot-nodtb.bin": "u-boot 1"})
+
+    def test_a_hardlink_is_kept_with_its_target_content(self):
+        upper = [("usr/lib/x", "new"), (f"{self.BOOT}/aura.bin", (tarfile.LNKTYPE, "usr/lib/x"))]
+        for label, layers in (("alone", [upper]), ("over a file", [self.lower(), upper])):
+            with self.subTest(label):
+                _, _, kept = self.read(*layers)
+                self.assertEqual(kept.get(f"{self.BOOT}/aura.bin"), "new")
+
+    def test_a_file_over_a_directory_drops_what_is_below_it(self):
+        lower = self.lower() + [
+            (self.BOOT, (tarfile.DIRTYPE, "")),
+            (f"{self.BOOT}/link", (tarfile.SYMTYPE, "aura.bin")),
+            (f"{self.BOOT}-other", ""),
+        ]
+        paths, links, kept = self.read(lower, [(self.BOOT, "")])
+        self.assertEqual(paths, [self.BOOT, f"{self.BOOT}-other"])
+        self.assertEqual((links, kept), ({}, {}))
+
+    def test_a_file_over_a_directory_without_its_own_entry(self):
+        paths, _, kept = self.read(self.lower(), [("usr/lib", "")])
+        self.assertEqual(paths, ["usr/lib"])
+        self.assertEqual(kept, {})
+
+    def test_a_directory_over_a_directory_keeps_what_is_below_it(self):
+        paths, _, kept = self.read(self.lower(), [(self.BOOT, (tarfile.DIRTYPE, ""))])
+        self.assertIn(f"{self.BOOT}/aura.bin", paths)
+        self.assertIn(f"{self.BOOT}/aura.bin", kept)
 
 
 if __name__ == "__main__":
