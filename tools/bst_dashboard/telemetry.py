@@ -13,7 +13,13 @@ CPU_HWMON_NAMES = ("coretemp", "k10temp", "zenpower", "cpu_thermal")
 CPU_HWMON_LABELS = ("Package", "Tdie", "Tccd")
 CPU_THERMAL_ZONE_TYPES = ("cpu", "x86", "acpitz")
 
-_MEM_SUFFIXES = (("GiB", 1 << 30), ("MiB", 1 << 20), ("kB", 1000))
+# Podman's {{.MemUsage}} uses decimal units. Binary units are accepted too.
+# "B" is last because every other suffix ends with it.
+_MEM_SUFFIXES = (
+    ("KiB", 1 << 10), ("MiB", 1 << 20), ("GiB", 1 << 30), ("TiB", 1 << 40),
+    ("kB", 1000), ("MB", 1000**2), ("GB", 1000**3), ("TB", 1000**4),
+    ("B", 1),
+)
 
 
 def read_proc_stat(path: str = "/proc/stat") -> list[tuple[int, int]]:
@@ -73,7 +79,7 @@ def parse_podman_stats(output: str) -> tuple[float | None, int | None]:
         for line in lines:
             cpu_str, mem_str = line.split(",", 1)
             cpu_total += float(cpu_str.strip().rstrip("%"))
-            # mem_str like "1.23GiB / 31.7GiB" — grab the used part
+            # mem_str like "1.23GB / 33.2GB" — grab the used part
             mem_used_str = mem_str.split("/")[0].strip()
             mul = 1
             for suffix, factor in _MEM_SUFFIXES:
