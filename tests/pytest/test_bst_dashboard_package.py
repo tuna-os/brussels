@@ -79,6 +79,19 @@ def test_podman_stats_parser_rejects_empty_and_malformed_output():
     assert telemetry.parse_podman_stats("not-stats") == (None, None)
 
 
+def test_podman_stats_parser_accepts_decimal_and_binary_units():
+    for mem, expected in (
+        ("3.092MB / 16.7GB", 3092000),
+        ("1.2GB / 33GB", 1200000000),
+        ("512B / 33GB", 512),
+        ("2kB / 33GB", 2000),
+        ("1.5TB / 2TB", 1500000000000),
+        ("4KiB / 3GiB", 4096),
+        ("2TiB / 4TiB", 2 << 40),
+    ):
+        assert telemetry.parse_podman_stats(f"12.5%,{mem}") == (12.5, expected), mem
+
+
 def test_cpu_temp_prefers_package_label_then_thermal_zone(tmp_path):
     hwmon = tmp_path / "hwmon"
     sensor = hwmon / "hwmon0"
