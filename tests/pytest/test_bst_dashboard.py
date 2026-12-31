@@ -71,17 +71,29 @@ def test_start_and_success_track_active_and_completed(dashboard, monkeypatch):
     }]
 
 
-@pytest.mark.parametrize(
-    ("status", "expected_cached", "expected_pulled"),
-    (("SKIPPED", 1, 0), ("SUCCESS", 0, 1)),
-)
-def test_pull_events_update_cache_accounting(
-    dashboard, status, expected_cached, expected_pulled
-):
-    dashboard.parse_line(event(status, action="pull", message="Pull artifact"))
+# BuildStream 2.8 puts the log path, not the action name, on a job's START and
+# SUCCESS lines. A skipped pull says "Pull".
+PULL_LOG = "xfce-linux/session/abcdef-pull.20261222-081607.log"
+BUILD_LOG = "xfce-linux/session/abcdef-build.20261222-081609.log"
 
-    assert dashboard.STATE.cached_count == expected_cached
-    assert dashboard.STATE.pulled == expected_pulled
+
+def test_successful_pull_counts_as_pulled_and_done(dashboard):
+    dashboard.parse_line(event("START", action="pull", message=PULL_LOG))
+    dashboard.parse_line(event("SUCCESS", action="pull", message=PULL_LOG))
+
+    snap = dashboard.STATE.snapshot()
+    assert (snap["pulled"], snap["done"]) == (1, 1)
+
+
+def test_skipped_pull_then_build_counts_the_element_once(dashboard):
+    dashboard.parse_line(event("START", action="pull", message=PULL_LOG))
+    dashboard.parse_line(event("SKIPPED", action="pull", message="Pull"))
+    dashboard.parse_line(event("START", message=BUILD_LOG))
+    dashboard.parse_line(event("SUCCESS", message=BUILD_LOG))
+
+    snap = dashboard.STATE.snapshot()
+    assert (snap["pulled"], snap["cached"]) == (0, 0)
+    assert (snap["success"], snap["done"]) == (1, 1)
 
 
 def test_pipeline_summary_filters_cascade_failures(dashboard, monkeypatch):
