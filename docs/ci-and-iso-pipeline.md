@@ -91,7 +91,8 @@ splits it:
    (`bootc container lint`, then no empty password, no sudo rule without a
    password and no automatic login in the image). It stages the unsigned image by digest (main
    only).
-   **secure_boot_sign** adds the Secure Boot layer. **publish** checks it.
+   **secure_boot_sign** adds the Secure Boot layer. **boot_gate** boots that
+   image to the login screen. **publish** checks the layer.
    It then lays the variants over it. It pushes `latest` + date + sha tags
    (main only).
 
@@ -101,6 +102,25 @@ BuildStream settings CI uses live in the checked-in `buildstream-ci.conf`.
 causes a full world rebuild. A change to `name:` in `project.conf` is one
 example. Expect chunk jobs to run for hours or reach their six-hour limit once.
 They recover after they refresh the GHCR caches.
+
+### Boot gate (`boot-gate.yml`)
+
+`boot-gate.yml` installs the signed image from staging to a disk on ext4 and
+boots it with the boot gate harness of tuna-os/tunaOS, before
+`publish` moves `latest`. A failure stops `publish`, so no tag moves. The image
+decides the verdict itself: `files/boot-contract/` runs only with the kernel
+argument `tunaos.e2e`. It checks that greetd
+is the display manager, that the greeter runs and stays, and that the session
+file is there. The branding check must pass too.
+
+The gate stops at the login screen. The XFCE session (xfwl4) needs a render
+node, which a hosted runner does not have, so **no gate covers the session
+yet** (tuna-os/tunaOS#5087).
+
+A pull request that changes the contract or the workflow tests its contract on
+the published `latest`. To test a digest that is already on GHCR, dispatch
+`boot-gate.yml` with it. Neither moves a tag. The serial log and the
+screenshots are in the artifact `boot-gate-*`.
 
 ### Cache diagnosis (`cache-diagnosis.yml`)
 
