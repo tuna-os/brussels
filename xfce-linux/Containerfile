@@ -66,6 +66,15 @@ RUN apt-get update && \
     flatpak build-import-bundle --oci /installer-repo /installer-oci && \
     ostree --repo=/installer-repo rev-parse "${INSTALLER_REF}"
 
+# ── Stage 2c: the name of the live host ──────────────────────────────────────
+# Podman mounts its own /etc/hostname during RUN and drops what is written
+# there, so the file is made here and copied in. It must be in the image:
+# systemd sets the host name before tmpfiles run, and NetworkManager does not
+# change it later (50-brussels-hostname-mode.conf).
+FROM debian:sid@sha256:b0f6e1fc2c96ae35458c7cb139100f2453c68977d8962bf7d25b0ab06dea6225 AS live-hostname
+COPY --from=branding branding.env /branding.env
+RUN . /branding.env && mkdir /out && printf '%s\n' "${SIBLING_LIVE_HOSTNAME:?}" > /out/hostname
+
 # ── Stage 3: Final xfce-linux live image ─────────────────────────────────────
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
@@ -97,3 +106,4 @@ COPY src/ /tmp/src/
 # published before its own change.
 COPY --from=branding branding.env /tmp/src/sibling-branding.env
 RUN chmod +x /tmp/src/configure-live.sh && /tmp/src/configure-live.sh
+COPY --from=live-hostname --chmod=0644 /out/hostname /etc/hostname

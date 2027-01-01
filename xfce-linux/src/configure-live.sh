@@ -362,7 +362,3 @@ driver = "vfs"
 runroot = "/run/containers/storage"
 graphroot = "/var/lib/containers/storage"
 STOREOF
-
-# ── /etc/hostname ─────────────────────────────────────────────────────────────
-mkdir -p /usr/lib/tmpfiles.d
-echo "f /etc/hostname 0644 - - - ${SIBLING_LIVE_HOSTNAME}" > /usr/lib/tmpfiles.d/live-hostname.conf

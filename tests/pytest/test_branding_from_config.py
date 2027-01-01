@@ -87,7 +87,7 @@ def test_the_iso_reads_the_generated_names():
     assert "files/branding/generated/branding.env" in build_iso
     assert "${SIBLING_NAME} (live)" in build_iso
     live = (REPO / "xfce-linux/src/configure-live.sh").read_text()
-    assert "sibling-branding.env" in live and "${SIBLING_LIVE_HOSTNAME}" in live
+    assert "sibling-branding.env" in live
     for name in ("images.json", "recipe.json"):
         text = (REPO / "xfce-linux/src/etc/bootc-installer" / name).read_text()
         assert "@SIBLING_NAME@" in text, name
