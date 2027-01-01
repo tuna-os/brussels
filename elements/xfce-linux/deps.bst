@@ -35,7 +35,9 @@ depends:
   - gnome-build-meta.bst:core-deps/fwupd.bst
   - freedesktop-sdk.bst:components/openssh.bst
   - freedesktop-sdk.bst:components/flatpak.bst
-  - core/mesa-default.bst
+  # Resolves to core/mesa-default.bst, or aurora/mesa-default.bst under aurora
+  # (elements/freedesktop-sdk.bst).
+  - freedesktop-sdk.bst:vm/mesa-default.bst
 
   - xfce-linux/os-services.bst
 
@@ -76,3 +78,10 @@ depends:
   - gnome-build-meta.bst:freedesktop-sdk-extra.bst:components/wl-clipboard.bst
   - freedesktop-sdk.bst:components/libseat.bst
   - gnome-build-meta.bst:core-deps/libdisplay-info.bst
+
+# Apple Silicon: firmware handoff and the Stage 2 boot chain.
+(?):
+- aurora == true:
+    depends:
+      (>):
+      - aurora/system.bst

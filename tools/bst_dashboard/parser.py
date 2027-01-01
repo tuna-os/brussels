@@ -26,8 +26,9 @@ BUILD_LOG_RE = re.compile(r"[a-z0-9_\-]+(?:/[a-zA-Z0-9_.\-]+)+\.log$")
 
 # Pipeline Summary lines
 PIPELINE_SUMMARY_RE = re.compile(r"^Pipeline Summary\s*$")
-SUMMARY_TOTAL_RE    = re.compile(r"^\s+Total:\s+(\d+)")
-SUMMARY_QUEUE_RE    = re.compile(r"^\s+(Pull|Build) Queue:\s+processed (\d+), skipped (\d+), failed (\d+)")
+# int() raises above 4300 digits, so the counts that are converted are bounded.
+SUMMARY_TOTAL_RE    = re.compile(r"^\s+Total:\s+(\d{1,18})\b")
+SUMMARY_QUEUE_RE    = re.compile(r"^\s+(Pull|Build) Queue:\s+processed (\d+), skipped (\d+), failed (\d{1,18})\b")
 
 # Failure Summary element lines: "    xfce-linux/foo.bst:", or with one or more
 # junction prefixes, "    gnome-build-meta.bst:core/foo.bst:"
@@ -38,6 +39,9 @@ BST_LOG_PATH_RE = re.compile(r"^\s+/root/\.cache/buildstream/logs/(\S+\.log)\s*$
 
 # Parse element name from context
 ELEMENT_RE = re.compile(r"\s*(\w+):(.+)")
+
+# Message of a pull job's SUCCESS line: its log file, "<path>-pull.<time>.log"
+PULL_LOG_RE = re.compile(r"-pull\.[0-9\-]+\.log$")
 
 # cmake/ninja/meson build progress markers in element logs: "[  42/1234]"
 CMAKE_PROGRESS_RE = re.compile(r'\[\s*(\d+)/\s*(\d+)\]')
@@ -132,7 +136,7 @@ def parse_line(raw: str, state):
     qm = SUMMARY_QUEUE_RE.match(clean)
     if qm and qm.group(1) == "Build":
         failed = int(qm.group(4))
-        # cached_count and pulled are already tracked live from SKIPPED/SUCCESS Pull events.
+        # pulled is already tracked live from the SUCCESS lines of pull jobs.
         # Only back-fill failure_count from summary if we missed live FAILURE events.
         def _backfill_failures(s, _fl=failed):
             if s.failure_count == 0 and _fl > 0:
@@ -241,12 +245,9 @@ def parse_line(raw: str, state):
             s.build_end_ts = time.time()
         state.update(_fail)
 
-    elif action == "pull":
-        if status == "SKIPPED" and "Pull" in msg:
-            def _skip_pull(s):
-                s.cached_count += 1
-            state.update(_skip_pull)
-        elif status == "SUCCESS" and "Pull" in msg:
-            def _pull(s):
-                s.pulled += 1
-            state.update(_pull)
+    elif action == "pull" and status == "SUCCESS" and PULL_LOG_RE.search(msg):
+        # "SKIPPED Pull" is not counted: no remote delivered the artifact, so
+        # the element is built and counted then.
+        def _pull(s):
+            s.pulled += 1
+        state.update(_pull)

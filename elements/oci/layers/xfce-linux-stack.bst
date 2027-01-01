@@ -9,6 +9,8 @@ depends:
   # GNOME OS's in the layer.
   - oci/os-release.bst
   - xfce-linux/branding.bst
+  # Prints the verdict of .github/workflows/boot-gate.yml.
+  - xfce-linux/boot-contract.bst
 
 public:
   bst:

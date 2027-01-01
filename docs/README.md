@@ -34,11 +34,16 @@ top-level docs instead:
 - **[ci-and-iso-pipeline.md](ci-and-iso-pipeline.md)** — the full CI to
   image to ISO chain, with a log of past problems and fixes. Update this
   file when you fix a CI or ISO bug (see AGENTS.md's CI gate rules).
+- **[`mutation-testing.md`](mutation-testing.md)** — how to run `mutmut` on
+  `scripts/compare_plan_pulls.py`, the script that gives the verdict of the
+  cache diagnosis, and what its surviving mutants mean.
 - **[`chunkah-ownership.md`](chunkah-ownership.md)** — how the build
   records the component of each file, so that Chunkah splits the image
   into one layer per component
 - **[`migration-brussels.md`](migration-brussels.md)** — the rename from XFCE
   Linux, the `xfce-linux` image alias, and how to switch
+- **[`aurora.md`](aurora.md)** — the opt-in Apple Silicon build on the Aurora
+  Silicon kernel and Mesa, and what it does not yet prove.
 - **[`signing.md`](signing.md)** — the keyless cosign signature of the
   images, how to check it, and why `bootc` does not enforce it.
 - **[adr/](adr/)** — architecture decision records (for example,

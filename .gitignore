@@ -90,3 +90,6 @@ files/fakecap/fakecap-restore.??????
 
 # pytest-cov data
 .coverage
+
+# mutmut (docs/mutation-testing.md)
+mutants/

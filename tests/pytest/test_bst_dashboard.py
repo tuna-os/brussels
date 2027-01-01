@@ -71,17 +71,29 @@ def test_start_and_success_track_active_and_completed(dashboard, monkeypatch):
     }]
 
 
-@pytest.mark.parametrize(
-    ("status", "expected_cached", "expected_pulled"),
-    (("SKIPPED", 1, 0), ("SUCCESS", 0, 1)),
-)
-def test_pull_events_update_cache_accounting(
-    dashboard, status, expected_cached, expected_pulled
-):
-    dashboard.parse_line(event(status, action="pull", message="Pull artifact"))
+# BuildStream 2.8 puts the log path, not the action name, on a job's START and
+# SUCCESS lines. A skipped pull says "Pull".
+PULL_LOG = "xfce-linux/session/abcdef-pull.20261222-081607.log"
+BUILD_LOG = "xfce-linux/session/abcdef-build.20261222-081609.log"
 
-    assert dashboard.STATE.cached_count == expected_cached
-    assert dashboard.STATE.pulled == expected_pulled
+
+def test_successful_pull_counts_as_pulled_and_done(dashboard):
+    dashboard.parse_line(event("START", action="pull", message=PULL_LOG))
+    dashboard.parse_line(event("SUCCESS", action="pull", message=PULL_LOG))
+
+    snap = dashboard.STATE.snapshot()
+    assert (snap["pulled"], snap["done"]) == (1, 1)
+
+
+def test_skipped_pull_then_build_counts_the_element_once(dashboard):
+    dashboard.parse_line(event("START", action="pull", message=PULL_LOG))
+    dashboard.parse_line(event("SKIPPED", action="pull", message="Pull"))
+    dashboard.parse_line(event("START", message=BUILD_LOG))
+    dashboard.parse_line(event("SUCCESS", message=BUILD_LOG))
+
+    snap = dashboard.STATE.snapshot()
+    assert (snap["pulled"], snap["cached"]) == (0, 0)
+    assert (snap["success"], snap["done"]) == (1, 1)
 
 
 def test_pipeline_summary_filters_cascade_failures(dashboard, monkeypatch):
@@ -360,6 +372,24 @@ def test_stop_build_swallows_podman_stop_errors(raw_dashboard, monkeypatch):
     assert raw_dashboard.stop_build() is False
 
 
+def test_stop_build_passes_each_container_id_separately(raw_dashboard, monkeypatch):
+    raw_dashboard.BUILD_PROC = None
+    run = mock.Mock(return_value=mock.Mock(stdout="aaa111\nbbb222\n", returncode=0))
+    monkeypatch.setattr(raw_dashboard.subprocess, "run", run)
+
+    assert raw_dashboard.stop_build() is True
+    assert run.call_args[0][0] == ["podman", "stop", "aaa111", "bbb222"]
+
+
+def test_stop_build_returns_false_when_podman_stop_fails(raw_dashboard, monkeypatch):
+    raw_dashboard.BUILD_PROC = None
+    monkeypatch.setattr(raw_dashboard, "_bst_container_id", lambda: "cid123")
+    monkeypatch.setattr(raw_dashboard.subprocess, "run",
+                        lambda *a, **k: mock.Mock(returncode=125))
+
+    assert raw_dashboard.stop_build() is False
+
+
 # ── cmake/rust progress enrichment ──────────────────────────────────────────
 
 
@@ -501,6 +531,19 @@ def test_bst_container_stats_parses_mib(raw_dashboard, monkeypatch):
 
     assert cpu == 3.0
     assert mem == int(256.00 * (1 << 20))
+
+
+def test_bst_container_stats_sums_two_containers(raw_dashboard, monkeypatch):
+    def _run(cmd, **k):
+        assert cmd[-2:] == ["aaa111", "bbb222"]
+        return mock.Mock(stdout="12.5%,1.00GiB / 31.7GiB\n3.0%,256.00MiB / 31.7GiB\n")
+
+    monkeypatch.setattr(raw_dashboard.subprocess, "run", _run)
+
+    cpu, mem = raw_dashboard._bst_container_stats("aaa111\nbbb222")
+
+    assert cpu == 15.5
+    assert mem == (1 << 30) + 256 * (1 << 20)
 
 
 def test_bst_container_stats_returns_none_on_empty_output(raw_dashboard, monkeypatch):
@@ -728,3 +771,71 @@ def test_do_get_unknown_path_serves_html(dashboard):
     handler.send_response.assert_called_once_with(200)
     assert handler.wfile.getvalue() == dashboard.HTML.encode()
 
+
+
+def _post_with_length(dashboard, monkeypatch, length, headers=None):
+    start = mock.Mock(return_value=True)
+    monkeypatch.setattr(dashboard, "start_build", start)
+    handler = _make_handler(dashboard, "/api/start")
+    handler.headers["Content-Length"] = length
+    handler.headers.update(headers or {})
+    handler.rfile = mock.Mock()
+
+    handler.do_POST()
+
+    return handler, start
+
+
+@pytest.mark.parametrize(
+    "length", ["abc", "-1", "", " ", "1.5", "+5", "0x10", "\u00b2"]
+)
+def test_do_post_content_length_malformed_gets_400_without_read(dashboard, monkeypatch, length):
+    handler, start = _post_with_length(dashboard, monkeypatch, length)
+
+    handler.send_response.assert_called_once_with(400)
+    handler.rfile.read.assert_not_called()
+    start.assert_not_called()
+
+
+@pytest.mark.parametrize("length", ["65537", str(10**12), "9" * 40])
+def test_do_post_content_length_over_cap_gets_413_without_read(dashboard, monkeypatch, length):
+    handler, start = _post_with_length(dashboard, monkeypatch, length)
+
+    handler.send_response.assert_called_once_with(413)
+    handler.rfile.read.assert_not_called()
+    start.assert_not_called()
+
+
+def test_do_post_content_length_cross_origin_gets_403_before_length_parse(dashboard, monkeypatch):
+    handler, start = _post_with_length(
+        dashboard,
+        monkeypatch,
+        "-1",
+        {"Host": "localhost:8765", "Origin": "https://example.com"},
+    )
+
+    handler.send_response.assert_called_once_with(403)
+    handler.rfile.read.assert_not_called()
+    start.assert_not_called()
+
+
+def test_do_post_content_length_at_cap_is_read_and_served(dashboard, monkeypatch):
+    start = mock.Mock(return_value=True)
+    monkeypatch.setattr(dashboard, "start_build", start)
+    handler = _make_handler(dashboard, "/api/start", b"x" * 65536)
+
+    handler.do_POST()
+
+    handler.send_response.assert_called_once_with(200)
+    assert handler.rfile.read() == b""
+    start.assert_called_once()
+
+
+def test_do_post_content_length_missing_is_treated_as_empty(dashboard, monkeypatch):
+    monkeypatch.setattr(dashboard, "start_build", lambda: True)
+    handler = _make_handler(dashboard, "/api/start")
+    del handler.headers["Content-Length"]
+
+    handler.do_POST()
+
+    handler.send_response.assert_called_once_with(200)

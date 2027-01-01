@@ -332,7 +332,7 @@ jobs:
           done
 
       - name: Install pytest
-        run: sudo apt-get install -y -qq python3-pytest python3-pytest-cov
+        run: sudo apt-get install -y -qq python3-pytest python3-pytest-cov python3-hypothesis
 
       - name: Run pytest tests
         env:

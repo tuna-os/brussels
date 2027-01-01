@@ -39,7 +39,10 @@ lib_build_recipe "${RECIPE_TMP}" "xfce-linux-luks-test" "${ENCRYPTION}" "${INSTA
 # Execute install
 lib_execute_install "${RECIPE_TMP}" "/tmp/luks-recipe.json"
 
-# Patch BLS entries for dual serial+VT console and LUKS unlock
+# Patch BLS entries for dual serial+VT console and LUKS unlock. The journal goes
+# to the console for the reason plain-install-qemu.sh gives: without it,
+# "Started greetd.service" can be missing from the serial log that
+# luks-unlock.py reads.
 echo "Patching BLS entries to enable dual serial+VT console and LUKS unlock..." >&2
 $SSH 'sudo bash -c "
     set -euo pipefail
@@ -59,9 +62,9 @@ $SSH 'sudo bash -c "
         [[ -f \"\$entry\" ]] || continue
         if grep -q \"^options \" \"\$entry\" && ! grep -q \"console=tty0\" \"\$entry\"; then
             if [[ -n \"\$LUKS_UUID\" ]]; then
-                sed -i \"s|^options .*|& console=tty0 console=ttyS0 rd.luks.name=\${LUKS_UUID}=root|\" \"\$entry\"
+                sed -i \"s|^options .*|& console=tty0 console=ttyS0 systemd.journald.forward_to_console=1 rd.luks.name=\${LUKS_UUID}=root|\" \"\$entry\"
             else
-                sed -i \"s|^options .*|& console=tty0 console=ttyS0|\" \"\$entry\"
+                sed -i \"s|^options .*|& console=tty0 console=ttyS0 systemd.journald.forward_to_console=1|\" \"\$entry\"
             fi
             COUNT=\$((COUNT+1))
             echo \"  patched: \$(basename \$entry)\"

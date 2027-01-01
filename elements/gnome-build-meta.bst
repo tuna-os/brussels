@@ -45,3 +45,9 @@ config:
 
     plugins/buildstream-plugins.bst: plugins/buildstream-plugins.bst
     plugins/buildstream-plugins-community.bst: plugins/buildstream-plugins-community.bst
+
+    # Apple Silicon (docs/aurora.md).
+    (?):
+    - aurora == true:
+        oci/initramfs/deps.bst: aurora/initramfs-deps.bst
+        gnomeos/initramfs/signed-modules.bst: aurora/unsigned-modules.bst

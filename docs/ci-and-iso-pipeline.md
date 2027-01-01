@@ -88,9 +88,11 @@ splits it:
    in the plan. The next run pulls these elements first. The key files come
    from the plan artifact of the **plan** job. The job then runs
    `just export` (squash + OCI labels + chunkify) and `just lint`
-   (`bootc container lint`). It stages the unsigned image by digest (main
+   (`bootc container lint`, then no empty password, no sudo rule without a
+   password and no automatic login in the image). It stages the unsigned image by digest (main
    only).
-   **secure_boot_sign** adds the Secure Boot layer. **publish** checks it.
+   **secure_boot_sign** adds the Secure Boot layer. **boot_gate** boots that
+   image to the login screen. **publish** checks the layer.
    It then lays the variants over it. It pushes `latest` + date + sha tags
    (main only).
 
@@ -100,6 +102,25 @@ BuildStream settings CI uses live in the checked-in `buildstream-ci.conf`.
 causes a full world rebuild. A change to `name:` in `project.conf` is one
 example. Expect chunk jobs to run for hours or reach their six-hour limit once.
 They recover after they refresh the GHCR caches.
+
+### Boot gate (`boot-gate.yml`)
+
+`boot-gate.yml` installs the signed image from staging to a disk on ext4 and
+boots it with the boot gate harness of tuna-os/tunaOS, before
+`publish` moves `latest`. A failure stops `publish`, so no tag moves. The image
+decides the verdict itself: `files/boot-contract/` runs only with the kernel
+argument `tunaos.e2e`. It checks that greetd
+is the display manager, that the greeter runs and stays, and that the session
+file is there. The branding check must pass too.
+
+The gate stops at the login screen. The XFCE session (xfwl4) needs a render
+node, which a hosted runner does not have, so **no gate covers the session
+yet** (tuna-os/tunaOS#5087).
+
+A pull request that changes the contract or the workflow tests its contract on
+the published `latest`. To test a digest that is already on GHCR, dispatch
+`boot-gate.yml` with it. Neither moves a tag. The serial log and the
+screenshots are in the artifact `boot-gate-*`.
 
 ### Cache diagnosis (`cache-diagnosis.yml`)
 
@@ -233,6 +254,7 @@ build miss the cache.
 | 2026-12-04 | E2E install gates stayed green while the shipped installer config was never run (#299) | The gates wrote their own recipe (`composeFsBackend: true`) while the ISO ships `composeFsBackend: false`, and `fisherman-install.sh` wrote the hostname and a `rechunker-group-fix` override into the installed `/etc` | `lib_build_recipe` builds the recipe from the ISO's `recipe.json` and `images.json` (only disk, hostname and encryption are test-set); fisherman runs directly and its exit status decides. If the gate goes red, fix `recipe.json`/`images.json`, not the harness. Invariant: `test_install_gates_use_the_shipped_installer_config` |
 | 2026-12-17 | The nightly build skips core and all chunks, then `build_final` compiles junction elements from the freedesktop-sdk bootstrap and stops at a time limit (run 50918509114: the 60-minute limit of `Build variant layers`). Commit `c231815` was green on 2026-12-16 and red on 2026-12-17 (#315) | `plan_from_remotes` left out each element that a public cache reported as available. GHCR had all the other planned elements, so no core or chunk job ran and `build_final` did not restore their archives. `Fill the element cache` pushes only planned keys, so the work was lost and each night started cold. The same commit was green one day before, so an outside change is likely. Eviction from the public cache is the suspected cause, not a proven one. #441 put the variant build before the base build, so the variant reached its limit first | Set `plan_from_remotes` and `element_cache` to `false` together: core and the chunks save partial work to their `:latest` archives, and later runs continue from it. Build the variants after the base. The first runs can still stop at a time limit while the archives fill. Invariants: `test_every_element_is_planned_and_no_stage_is_left_out`, `test_remote_plan_and_element_cache_change_together`, `test_stage_archives_are_restored_when_a_key_is_missing`, `test_estimate_describes_the_nightly_plan`, `test_variant_layer_build_follows_base_build` |
 | 2026-12-22 | `build_final` builds elements that are not in the plan and no run saves them, so each night builds them again (#459, tuna-os/bst-ci#239) | A public cache lists an artifact but cannot deliver it. The old push step sent only planned keys, and it did nothing while `element_cache` was off | `build_final` reads `plan-keys.txt` and `graph-keys.txt` from the plan artifact, and `element_cache.py watch --graph-keys` pushes each element that the job builds. Invariants: `test_watch_saves_what_the_final_job_builds`, `test_watch_surrounds_the_builds_and_stops_after_a_failure`, `test_pull_gets_the_unplanned_elements_too` |
+| 2026-12-30 | No successful publish on `main` for more than 48 h (#504). In run 52416711297 `build_final` succeeded and `secure_boot_sign` failed with exit code 125 about 7 seconds into `Pull the unsigned image`. The gate then skipped the next night (run 52622788527) | Suspected, not proven: a short ghcr.io login or pull failure. The job log was not read. The step tried each once | `Pull the unsigned image` and `Pull the signed image` try the login and the digest pull up to five times with a growing delay. Invariants: `tests/pytest/test_signing_pull_retry.py`. If the step fails again, read the podman error in the job log |
 
 Add rows to this table as you change CI. See the organization `ci-fix-loop`
 skill. The
@@ -363,6 +385,7 @@ before the retag. An image from before the keyless signature has none.
 | The ISO boot gate fails with "the XFCE session did not come up", the screenshot shows the GDM greeter, and the serial log has no `XFCE_LINUX_SESSION_*` line (runs 45896953176 to 51068909066; #350) | Two causes. The gate started QEMU with `-display none`, so the guest GPU had no render node; xfwl4 has no software path, stops with `NoRenderNode`, and GDM returns to the greeter. And `session-ready.service` opened `/dev/ttyS0` itself: `serial-getty@ttyS0` hung up the line, and the FAILED report was lost. | `scripts/live-boot-check.sh` boots the ISO with `virtio-vga-gl` in Xvfb, like `capture-screenshots.py --gl`, and the marker units write to `journal+console`. `test_iso_boot_check_gives_xfwl4_a_render_node` and `test_live_markers_do_not_open_the_serial_port` |
 | `just dashboard` prints "Dashboard starting" but nothing listens; the log says `can't open file` | The cleanup moved the dashboard to `tools/`; the recipe kept the old root path and runs backgrounded, so the failure is silent. The script also defaulted to `oci/aurora.bst` and to `tools/` as project dir | Recipe launches `tools/bst-dashboard.py`; defaults are `oci/xfce-linux.bst` and the repo root. `test_justfile_directory_paths_resolve` checks every `{{justfile_directory()}}/` path exists (generated outputs allow-listed); `test_dashboard_defaults_target_this_project` |
 | LUKS E2E fails in finalize with `mount: /var/mnt/fisherman-target: mount point is busy`, then `cryptsetup luksClose fisherman-root: Device or resource busy` (runs 47373883639, 47906031229; tracked by #283) | The fisherman bundled in the installer Flatpak predates tuna-os/fisherman#530: it bind-mounts the target scratch over the host `/var/tmp` for the whole install and ignores a failed restore. A host `PrivateTmp=yes` service that starts in that window pins the target btrfs and blocks `remount ro` (tuna-os/fisherman#505). | `scripts/lib-install-qemu.sh` (`lib_fisherman_cmd`) runs fisherman under `unshare --mount --propagation private` when the namespace can be made, so the bind is private and gone at exit; it falls back to the old host-wide bind otherwise. `test_fisherman_var_tmp_redirect_is_contained` guards it. |
+| LUKS E2E accepts the passphrase, then reports `emergency shell suspected (framebuffer stable but dark, brightness=0.00)` (run 51260473127) | `luks-unlock.py` did not see `Started greetd.service` on the serial console, and its framebuffer fallback took two equal black frames for an emergency shell. systemd stops its status output when the serial getty takes the console; only the plain install test forwarded the journal there. | `luks-install-qemu.sh` also sets `systemd.journald.forward_to_console=1`, and a blank frame is no verdict: the script polls until its deadline. `test_install_gates_forward_the_journal_to_the_serial_console` and `test_post_passphrase_blank_screen_waits_for_the_greeter` guard both. |
 | `capture-screenshots.yml` fails at the disk install with `root partition 3 has type <none>` (run 50684191168; #425) | The host loopback `bootc install to-disk` depends on the runner's udev, which does not see the loop partitions, and the `/run/udev` mount from #437 did not help | The workflow builds the disk with `just generate-bootable-image-bcvk` (`bcvk to-disk` runs the install in an ephemeral VM), installs bcvk pinned to a `--tag`, and installs `virtiofsd`. `tests/pytest/test_capture_screenshots_bcvk.py` guards it. |
 | The screenshot VM exits before Thunar appears on the xfwl4 4.21.1 image (run 50710955153; #425) | QEMU's `virtio-vga` had no virgl render node. xfwl4 logged `Unable to become drm master`, `NoRenderNode`, and `Failed to initialize primary GPU node`; GDM closed the session before xfce4-panel started. | `capture-screenshots.py --gl` uses `virtio-vga-gl`, which provides a render node to xfwl4 and lets the session start. The upstream report remains a draft because the failure was specific to the no-virgl VM. Re-run `capture-screenshots.yml` to verify the Thunar frame, terminal, and os-release on the 4.21.1 image. `test_screenshot_capture_enables_virgl` guards the setup. |
 | `capture-screenshots.yml` exits before QMP connects (run 50786761798; #425) | QEMU's EGL display could not load `libEGL.so.1`, so it exited before creating the QMP socket; the script then reported a bare socket error after waiting. | Install the `libegl1`, `libgles2`, and `libgl1` loaders, preflight `libEGL.so.1` and `libGLESv2.so.2` before building the ISO, and use Mesa software rendering. `capture-screenshots.py` polls QEMU while waiting for QMP and reports its exit code. `test_screenshot_capture_checks_egl_and_qemu_startup` guards the workflow and script. |

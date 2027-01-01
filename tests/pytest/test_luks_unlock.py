@@ -900,6 +900,40 @@ class TestRunQemu(unittest.TestCase):
     @patch("luks_unlock.qemu_screendump")
     @patch("luks_unlock.qemu_check_serial")
     @patch("time.sleep")
+    def test_post_passphrase_blank_screen_waits_for_the_greeter(
+        self, mock_sleep, mock_serial, mock_dump, mock_send, mock_copy
+    ):
+        # The display is all black between Plymouth and the greeter. An
+        # emergency shell shows text, so a blank screen is no verdict.
+        mock_serial.side_effect = ["plymouth", "", "", "", "greetd"]
+        mock_dump.side_effect = [(1.0, "plymouth-hash")] + [(0.0, "black")] * 5
+        with patch("time.time", side_effect=range(0, 20)):
+            with self.assertRaises(SystemExit) as cm:
+                luks_unlock.run_qemu("/tmp/sock", "secret", "/tmp/serial.log")
+        self.assertEqual(cm.exception.code, 0)
+
+    @patch("shutil.copy2")
+    @patch("luks_unlock.qemu_send_passphrase")
+    @patch("luks_unlock.qemu_screendump")
+    @patch("luks_unlock.qemu_check_serial")
+    @patch("time.sleep")
+    def test_post_passphrase_screen_that_stays_blank_exits_two(
+        self, mock_sleep, mock_serial, mock_dump, mock_send, mock_copy
+    ):
+        mock_serial.side_effect = ["plymouth"] + [""] * 30
+        mock_dump.side_effect = [(1.0, "plymouth-hash")] + [(0.0, "black")] * 30
+        # Post loop: three polls in range, then past the deadline.
+        with patch("time.time", side_effect=[0, 1, 2, 3, 4, 5, 305]):
+            with self.assertRaises(SystemExit) as cm:
+                luks_unlock.run_qemu("/tmp/sock", "secret", "/tmp/serial.log")
+        self.assertEqual(cm.exception.code, 2)
+        self.assertEqual(mock_dump.call_count, 4)
+
+    @patch("shutil.copy2")
+    @patch("luks_unlock.qemu_send_passphrase")
+    @patch("luks_unlock.qemu_screendump")
+    @patch("luks_unlock.qemu_check_serial")
+    @patch("time.sleep")
     def test_post_passphrase_timeout_exits_two(
         self, mock_sleep, mock_serial, mock_dump, mock_send, mock_copy
     ):
