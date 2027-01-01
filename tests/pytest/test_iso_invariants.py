@@ -780,3 +780,14 @@ def test_install_gates_forward_the_journal_to_the_serial_console():
         assert patches, f"{name} patches no boot entry"
         for line in patches:
             assert "systemd.journald.forward_to_console=1" in line, f"{name}: {line.strip()}"
+
+
+def test_the_live_host_name_is_in_the_image_and_not_written_at_boot():
+    """systemd reads /etc/hostname before tmpfiles run, and NetworkManager does
+    not rename the host, so a file that tmpfiles write is too late."""
+    final = CONTAINERFILE[CONTAINERFILE.index("FROM ${BASE_IMAGE}\n", CONTAINERFILE.index("AS live-hostname")) :]
+    copied = final.index("COPY --from=live-hostname --chmod=0644 /out/hostname /etc/hostname")
+    assert "SIBLING_LIVE_HOSTNAME" in CONTAINERFILE
+    # Podman mounts its own /etc/hostname during RUN.
+    assert "\nRUN " not in final[copied:]
+    assert "/etc/hostname" not in CONFIGURE_LIVE

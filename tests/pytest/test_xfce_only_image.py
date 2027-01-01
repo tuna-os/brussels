@@ -44,6 +44,7 @@ def test_export_removes_every_gnome_session_entry_while_it_squashes():
     assert "--squash-all" in text
     for path in (
         "/usr/share/wayland-sessions/gnome*.desktop",
+        "/usr/share/wayland-sessions/weston*.desktop",
         "/usr/share/xsessions/gnome*.desktop",
         "/usr/share/applications/gnome-initial-setup.desktop",
         "/usr/share/applications/org.gnome.Tour.desktop",
@@ -56,6 +57,8 @@ def test_export_stops_if_xfwl4_is_missing_or_a_gnome_session_survives():
     text = export_recipe()
     assert "test -f /usr/share/wayland-sessions/xfwl4.desktop" in text
     assert "! ls /usr/share/wayland-sessions/gnome*.desktop" in text
+    # One session only: regreet preselects the first one it finds, and that was Weston.
+    assert 'test "$(ls /usr/share/wayland-sessions)" = xfwl4.desktop' in text
 
 
 def test_the_layer_makes_no_whiteouts_and_still_requires_xfwl4():
