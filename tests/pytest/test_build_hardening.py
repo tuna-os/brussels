@@ -13,10 +13,14 @@ def test_multirunner_just_setup_is_pinned():
     ]
 
     assert len(steps) == 3
+    versions = []
     for step in steps:
         assert "uses: extractions/setup-just@v4.0.0" in step
-        assert re.search(r"(?m)^\s+just-version:\s*['\"]?1\.59\.0['\"]?\s*$", step)
+        pin = re.search(r"(?m)^\s+just-version:\s*(['\"]?)(\d+\.\d+\.\d+)\1\s*$", step)
+        assert pin, f"just-version must be an exact X.Y.Z:\n{step}"
+        versions.append(pin.group(2))
         assert "zizmor: ignore[unpinned-tools]" not in step
+    assert len(set(versions)) == 1, f"just-version pins differ: {versions}"
 
 
 def test_just_lint_runs_without_privileged_mode():

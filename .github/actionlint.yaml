@@ -1,9 +1,10 @@
 # actionlint v1.7.12 (latest release) predates the GitHub-hosted
-# ubuntu-26.04 image, so it rejects the label as unknown. Declare it here
-# until an actionlint release ships it.
+# ubuntu-26.04 and ubuntu-26.04-arm images, so it rejects the labels as
+# unknown. Declare them here until an actionlint release ships them.
 self-hosted-runner:
   labels:
     - ubuntu-26.04
+    - ubuntu-26.04-arm
 
 # Pre-existing, low-severity shellcheck findings across several workflow
 # scripts (unquoted simple identifiers/paths in controlled contexts,
