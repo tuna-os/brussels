@@ -1,5 +1,5 @@
 kind: import
-description: XFCE system configuration files.
+description: XFCE and system configuration files.
 
 sources:
 - kind: local

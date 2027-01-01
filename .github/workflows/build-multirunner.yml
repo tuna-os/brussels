@@ -839,13 +839,28 @@ jobs:
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest from the push"; exit 1; }
           echo "digest=${digest}" >> "$GITHUB_OUTPUT"
 
+  # ── Boot gate (tuna-os/tunaOS#5087) ─────────────────────────────────
+  # Installs the signed image from staging and boots it to the greeter.
+  # `publish` needs it, so an image that does not boot never gets `latest`.
+  # It does not log in: no gate covers the xfwl4 session yet.
+  boot_gate:
+    needs: secure_boot_sign
+    if: ${{ !cancelled() && needs.secure_boot_sign.result == 'success' && needs.secure_boot_sign.outputs.digest != '' }}
+    uses: $/.github/workflows/boot-gate.yml
+    permissions:
+      contents: read
+      packages: read
+    with:
+      image_name: brussels-staging
+      digest: ${{ needs.secure_boot_sign.outputs.digest }}
+
   # ── Phase 4c: Publish (no key) ──────────────────────────────────────
   # Takes the signed digest of secure_boot_sign, checks it with no key, lays
   # the variants over it and pushes the public tags. cosign (sign_final)
   # signs what this job pushes.
   publish:
-    needs: [build_final, secure_boot_sign]
-    if: ${{ !cancelled() && needs.secure_boot_sign.result == 'success' && needs.secure_boot_sign.outputs.digest != '' }}
+    needs: [build_final, secure_boot_sign, boot_gate]
+    if: ${{ !cancelled() && needs.secure_boot_sign.result == 'success' && needs.secure_boot_sign.outputs.digest != '' && needs.boot_gate.result == 'success' }}
     runs-on: ubuntu-26.04
     timeout-minutes: 120
     permissions:

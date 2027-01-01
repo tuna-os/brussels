@@ -64,7 +64,7 @@ def test_only_one_step_gets_the_key_and_only_in_the_signing_job():
 def test_the_layer_goes_on_after_the_export_and_before_the_push():
     jobs = _jobs()
     assert jobs["secure_boot_sign"]["needs"] == "build_final"
-    assert set(jobs["publish"]["needs"]) == {"build_final", "secure_boot_sign"}
+    assert set(jobs["publish"]["needs"]) == {"build_final", "secure_boot_sign", "boot_gate"}
     assert jobs["sign_final"]["needs"] == "publish"
     build = _steps("build_final")
     assert _index(build, "Export OCI image") < _index(build, "Stage the unsigned image")
