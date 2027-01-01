@@ -11,7 +11,7 @@ name: Boot gate
 on:
   workflow_call:
     inputs:
-      image:
+      image_name:
         description: 'Image name below ghcr.io/<owner>'
         required: true
         type: string
@@ -106,7 +106,7 @@ jobs:
         id: image
         env:
           REGISTRY: ghcr.io/${{ github.repository_owner }}
-          IMAGE_NAME: ${{ inputs.image || 'brussels' }}
+          IMAGE_NAME: ${{ inputs.image_name || 'brussels' }}
           IMAGE_DIGEST: ${{ inputs.digest }}
         run: |
           set -euo pipefail
@@ -149,7 +149,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: boot-gate-${{ inputs.image || 'brussels' }}
+          name: boot-gate-${{ inputs.image_name || 'brussels' }}
           path: |
             verify-out/serial.log
             verify-out/branding-report.json

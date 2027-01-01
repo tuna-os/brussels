@@ -851,7 +851,7 @@ jobs:
       contents: read
       packages: read
     with:
-      image: brussels-staging
+      image_name: brussels-staging
       digest: ${{ needs.secure_boot_sign.outputs.digest }}
 
   # ── Phase 4c: Publish (no key) ──────────────────────────────────────
