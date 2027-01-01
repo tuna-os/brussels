@@ -301,6 +301,9 @@ config:
     install -m 0755 greetd/target/release/agreety "%{install-root}/usr/bin/agreety"
     install -m 0644 greetd/greetd.service "%{install-root}/usr/lib/systemd/system/greetd.service"
 
+    # No portals, and a bus of its own (ReGreet README, "Startup delays"): GTK
+    # waited for portals that cannot start in a greeter, and the screen was
+    # black for 80 s before the greeter appeared (run 51198748618).
     # regreet runs under weston's kiosk shell. xfwl4 is the only
     # wayland-sessions entry the image ships (xfce4-session removes
     # xfce-wayland.desktop), so it is the only session regreet can offer.
@@ -309,7 +312,7 @@ config:
     vt = 1
 
     [default_session]
-    command = "weston --shell=kiosk-shell.so -- /usr/bin/regreet"
+    command = "env GTK_USE_PORTAL=0 GDK_DEBUG=no-portals dbus-run-session weston --shell=kiosk-shell.so -- /usr/bin/regreet"
     user = "greeter"
     EOF
 

@@ -155,7 +155,7 @@ if [ -f /usr/lib/systemd/system/greetd.service ]; then
 vt = 1
 
 [default_session]
-command = "weston --shell=kiosk-shell.so -- /usr/bin/regreet"
+command = "env GTK_USE_PORTAL=0 GDK_DEBUG=no-portals dbus-run-session weston --shell=kiosk-shell.so -- /usr/bin/regreet"
 user = "greeter"
 
 [initial_session]

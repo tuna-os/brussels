@@ -51,6 +51,8 @@ config:
       # Brussels composes its own single layer (no gnomeos parent image),
       # so the layer carries no GNOME session. It must carry the XFCE one.
       test -f /layer/usr/share/wayland-sessions/xfwl4.desktop
+      # greetd starts the greeter with it (greetd.bst).
+      test -x /layer/usr/bin/dbus-run-session
     - |
       glib-compile-schemas /layer/usr/share/glib-2.0/schemas
 

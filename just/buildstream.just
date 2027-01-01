@@ -138,6 +138,9 @@ export:
     # XFCE only; the greeter is greetd + regreet on weston's kiosk shell.
     # The removals below only guard against GNOME entries from a future dependency.
     #
+    # weston is here for the greeter only. Its session file must go: regreet
+    # preselected it, so Login started a bare Weston and not XFCE.
+    #
     # XFCE_ONLY_REMOVE is the one list of removed paths: the RUN below and
     # the ownership sidecar both use it. A `*` matches in the last component
     # only. Each change keeps the old mtime of the file or directory, as in
@@ -145,6 +148,7 @@ export:
     # changes the Chunkah layer that holds the directory.
     XFCE_ONLY_REMOVE=(
         '/usr/share/wayland-sessions/gnome*.desktop'
+        '/usr/share/wayland-sessions/weston*.desktop'
         '/usr/share/xsessions/gnome*.desktop'
         '/usr/share/applications/gnome-initial-setup.desktop'
         '/usr/share/applications/org.gnome.Tour.desktop'
@@ -172,6 +176,7 @@ export:
         printf '    && touch -d "$USR_LIB_MTIME" /usr/lib \\\n'
         printf '    %s \\\n' "$REMOVE_CMDS"
         printf '    && test -f /usr/share/wayland-sessions/xfwl4.desktop \\\n'
+        printf '    && test "$(ls /usr/share/wayland-sessions)" = xfwl4.desktop \\\n'
         printf '    && ! ls /usr/share/wayland-sessions/gnome*.desktop /usr/share/xsessions/gnome*.desktop 2>/dev/null\n'
     } | $SUDO_CMD podman build --pull=never --security-opt label=type:unconfined_t --squash-all ${LABEL_ARGS} \
         --iidfile .build-ownership-source/final-image-id -t "{{image_name}}:{{image_tag}}" -f - .

@@ -158,7 +158,7 @@ def test_session_is_upstream_xfwl4_entry():
     text = (ELEMENTS_DIR / "greetd.bst").read_text()
     # regreet has no default-session key; it offers what wayland-sessions has.
     # greetd hosts it on weston's kiosk shell, as the greeter user.
-    assert 'command = "weston --shell=kiosk-shell.so -- /usr/bin/regreet"' in text
+    assert 'command = "env GTK_USE_PORTAL=0 GDK_DEBUG=no-portals dbus-run-session weston --shell=kiosk-shell.so -- /usr/bin/regreet"' in text
     assert 'user = "greeter"' in text
     # The session regreet offers must exist: xfwl4.bst installs it.
     assert "wayland-sessions/xfwl4.desktop" in xfwl4
