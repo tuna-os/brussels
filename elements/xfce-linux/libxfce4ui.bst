@@ -29,4 +29,4 @@ sources:
 - kind: git_repo
   url: xfce:xfce/libxfce4ui.git
   track: libxfce4ui-4.21.*
-  ref: libxfce4ui-4.21.11-0-g25304b50731ed35531cd6c99253caa9902367867
+  ref: libxfce4ui-4.21.12-0-gb86ea24205d7869288bbaedbe26b7e3e3b2f5cd0

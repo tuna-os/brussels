@@ -17,7 +17,7 @@ sources:
 - kind: git_repo
   url: https://github.com/ib/xarchiver.git
   track: master
-  ref: 0.5.4.27-2-g46258fc17b34258b732503726201096d0d60d7f9
+  ref: 0.5.4.27-57-ge5596f97f40cbc3c8848e3d64a1925a3287593ca
 
 config:
   configure-commands:
