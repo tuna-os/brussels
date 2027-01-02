@@ -12,6 +12,16 @@ import subprocess
 import sys
 
 ZSTD_MAGIC = b"\x28\xb5\x2f\xfd"
+HEX_DIGITS = frozenset(b"0123456789abcdefABCDEF")
+
+
+def hex_field(data, start):
+    """The 8-digit hex number at data[start:start + 8] of a newc header. int() alone
+    would also take a sign, spaces, underscores and a 0x prefix."""
+    field = data[start:start + 8]
+    if len(field) != 8 or not HEX_DIGITS.issuperset(field):
+        raise ValueError(f"bad cpio header field at {start}: {field!r}")
+    return int(field, 16)
 
 
 def entries(data):
@@ -20,10 +30,14 @@ def entries(data):
     while offset + 110 <= len(data):
         if data[offset:offset + 6] not in (b"070701", b"070702"):
             raise ValueError(f"no cpio header at {offset}")
-        namesize = int(data[offset + 94:offset + 102], 16)
-        filesize = int(data[offset + 54:offset + 62], 16)
+        namesize = hex_field(data, offset + 94)
+        filesize = hex_field(data, offset + 54)
+        if namesize == 0 or offset + 110 + namesize > len(data):
+            raise ValueError(f"truncated cpio entry name at {offset}")
         name = data[offset + 110:offset + 110 + namesize - 1].decode(errors="replace")
         offset = (offset + 110 + namesize + 3) & ~3
+        if offset + filesize > len(data):
+            raise ValueError(f"truncated cpio entry data for {name!r} at {offset}")
         offset = (offset + filesize + 3) & ~3
         if name == "TRAILER!!!":
             return offset
@@ -39,8 +53,11 @@ def segments(data):
             return
         n += 1
         if data.startswith(ZSTD_MAGIC):
-            plain = subprocess.run(["zstd", "-dc"], input=data, stdout=subprocess.PIPE,
-                                   check=True).stdout
+            try:
+                plain = subprocess.run(["zstd", "-dc"], input=data, stdout=subprocess.PIPE,
+                                       stderr=subprocess.DEVNULL, check=True).stdout
+            except subprocess.CalledProcessError as error:
+                raise ValueError(f"cpio segment {n}: zstd cannot decompress it (exit {error.returncode})") from None
             yield n, "zstd", plain
             # zstd -dc decodes every concatenated frame: nothing follows.
             return
