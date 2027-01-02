@@ -49,6 +49,30 @@ def test_truncated_input_is_rejected(tmp_path, data, compressed):
     assert "cpio" in result.stderr
 
 
+def with_field(archive, start, field):
+    """ARCHIVE with the 8-byte header field at offset start of the first entry replaced."""
+    assert len(field) == 8
+    return archive[:start] + field + archive[start + 8:]
+
+
+# newc header offsets: filesize at 54, namesize at 94.
+@pytest.mark.parametrize("data", [
+    with_field(ARCHIVE, 94, b"-0000200"),
+    with_field(ARCHIVE, 54, b"-0000200"),
+    with_field(ARCHIVE, 94, b"+0000010"),
+    with_field(ARCHIVE, 54, b" 0000004"),
+    with_field(ARCHIVE, 54, b"0x000004"),
+    with_field(ARCHIVE, 54, b"0000_004"),
+    with_field(ARCHIVE, 94, b"0000000g"),
+], ids=["neg-namesize", "neg-filesize", "plus-namesize", "space-filesize", "0x-filesize",
+        "underscore-filesize", "non-hex-namesize"])
+@pytest.mark.parametrize("compressed", [False, True], ids=["plain", "zstd"])
+def test_malformed_size_fields_are_rejected(tmp_path, data, compressed):
+    result = run(tmp_path, zstd(data) if compressed else data)
+    assert result.returncode != 0
+    assert "cpio" in result.stderr
+
+
 def test_valid_archives_are_listed(tmp_path):
     padding = b"\0" * 512
     result = run(tmp_path, ARCHIVE + padding + zstd(ARCHIVE + padding))
