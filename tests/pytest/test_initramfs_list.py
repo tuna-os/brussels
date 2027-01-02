@@ -59,7 +59,7 @@ def with_field(archive, start, field):
 @pytest.mark.parametrize("data", [
     with_field(ARCHIVE, 94, b"-0000200"),
     with_field(ARCHIVE, 54, b"-0000200"),
-    with_field(ARCHIVE, 94, b"+0000010"),
+    with_field(ARCHIVE, 94, b"+000000a"),
     with_field(ARCHIVE, 54, b" 0000004"),
     with_field(ARCHIVE, 54, b"0x000004"),
     with_field(ARCHIVE, 54, b"0000_004"),
@@ -70,7 +70,8 @@ def with_field(archive, start, field):
 def test_malformed_size_fields_are_rejected(tmp_path, data, compressed):
     result = run(tmp_path, zstd(data) if compressed else data)
     assert result.returncode != 0
-    assert "cpio" in result.stderr
+    # The field check itself must fire, not a later offset error it would also cause.
+    assert "bad cpio header field" in result.stderr
 
 
 def test_valid_archives_are_listed(tmp_path):
